@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   MapPin,
@@ -27,6 +27,11 @@ import {
   DollarSign,
   BriefcaseBusiness,
   Eraser,
+  Database,
+  LogOut,
+  Play,
+  Square,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -87,6 +92,10 @@ type Prospect = {
   intelligenceServices?: string[];
   pixlyServices?: string[];
   alojaServices?: string[];
+  contactSources?: Record<string, string | undefined>;
+  owner?: string;
+  nextActionAt?: string;
+  history?: { at: string; type: string; detail: string }[];
   priceLevel?: string;
 };
 
@@ -279,6 +288,16 @@ function Channel({
   );
 }
 
+function outreachScript(p: Prospect) {
+  const problem = p.problems?.[0] || p.reason || "una oportunidad de mejora digital";
+  const service = p.intelligenceServices?.[0] || p.pixlyServices?.[0] || p.recommendedService || "una auditoría digital";
+  return `Hola, equipo de ${p.name}. Analizamos su presencia digital y detectamos ${problem.toLowerCase()} Desde Pixly podemos ayudarles con ${service}. ¿Les gustaría recibir un diagnóstico breve con las oportunidades prioritarias?`;
+}
+function contactSource(p: Prospect, label: string) {
+  const keys: Record<string,string>={"Teléfono":"phone","Correo":"email","WhatsApp":"whatsapp","Sitio web":"website","LinkedIn":"linkedin","Instagram":"instagram","Facebook":"facebook","Google Maps":"mapsUrl"};
+  return p.contactSources?.[keys[label]];
+}
+
 export default function LeadIntelligence() {
   const [introVisible, setIntroVisible] = useState(true);
   const [showScout, setShowScout] = useState(false);
@@ -293,18 +312,32 @@ export default function LeadIntelligence() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [source, setSource] = useState("idle");
   const [status, setStatus] = useState("todos");
+  const [advancedFilter, setAdvancedFilter] = useState("todos");
   const [view, setView] = useState<"table" | "map">("table");
   const [notice, setNotice] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchProgress, setBatchProgress] = useState<{current:number;total:number}|null>(null);
+  const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
+  const [usage, setUsage] = useState({google:0,brave:0});
+  const batchController = useRef<AbortController | null>(null);
   const filtered = useMemo(
     () =>
       items.filter(
         (p) =>
           (status === "todos" || p.status === status) &&
-          p.rating >= Number(minRating),
+          p.rating >= Number(minRating) &&
+          (advancedFilter === "todos" ||
+            (advancedFilter === "sin-web" && !p.website) ||
+            (advancedFilter === "sin-whatsapp" && !p.whatsapp) ||
+            (advancedFilter === "reputacion-brecha" && p.rating >= 4.3 && (p.needScore || 0) >= 65) ||
+            (advancedFilter === "intelligence" && !!p.intelligenceServices?.length) ||
+            (advancedFilter === "pixly" && !!p.pixlyServices?.length) ||
+            (advancedFilter === "aloja" && !!p.alojaServices?.length)),
       ),
-    [items, status, minRating],
+    [items, status, minRating, advancedFilter],
   );
+  const exportRows = filtered.filter((p) => !selectedIds.size || selectedIds.has(p.placeId));
   const high = items.filter((x) => x.score >= 80).length;
   const withContact = items.filter(
     (x) => x.phone || x.email || x.whatsapp,
@@ -331,6 +364,8 @@ export default function LeadIntelligence() {
       const data: any = await r.json();
       setItems(data.prospects || []);
       setSelected(data.prospects?.[0] || null);
+      setSelectedIds(new Set((data.prospects || []).map((p: Prospect) => p.placeId)));
+      setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));
       setSource(data.mode || "live");
       setNotice(data.notice || (data.prospects?.length ? "" : "No se encontraron empresas que cumplan el perfil Pixly."));
     } finally {
@@ -348,13 +383,17 @@ export default function LeadIntelligence() {
     setDetailOpen(false);
     setSource("idle");
     setStatus("todos");
+    setAdvancedFilter("todos");
     setView("table");
+    setSelectedIds(new Set());
+    setFailedIds(new Set());
+    setUsage({google:0,brave:0});
     setNotice("");
   }
 
   async function downloadExcel() {
     const XLSX = await import("xlsx");
-    const rows = filtered.map((p) => ({
+    const rows = exportRows.map((p) => ({
       Empresa: p.name, Rubro: p.category, Comuna: p.city, "Oportunidad Pixly": p.score,
       Teléfono: p.phone ?? "", Correo: p.email ?? "", WhatsApp: p.whatsapp ?? "",
       Web: p.website ?? "", LinkedIn: p.linkedin ?? "",
@@ -366,6 +405,9 @@ export default function LeadIntelligence() {
       "Servicios Pixly Intelligence": (p.intelligenceServices || []).join(" | "),
       "Servicios Pixly específicos": (p.pixlyServices || []).join(" | "),
       "Servicios Aloja Agency": (p.alojaServices || []).join(" | "),
+      "Guion comercial sugerido": outreachScript(p),
+      Responsable: p.owner ?? "", "Próxima acción": p.nextActionAt ?? "",
+      Historial: (p.history || []).map((entry)=>`${entry.at}: ${entry.detail}`).join(" | "),
       Calificación: p.rating, Reseñas: p.reviews,
       Estado: statuses[p.status] ?? p.status, Motivo: p.reason, Fuente: p.source, Notas: p.notes ?? "",
     }));
@@ -399,9 +441,9 @@ export default function LeadIntelligence() {
     pdf.setTextColor(37,217,242); pdf.text("/ scout",42,16);
     pdf.setTextColor(255,255,255); pdf.setFontSize(22); pdf.text("Reporte de oportunidades",16,31);
     pdf.setTextColor(170,176,196); pdf.setFontSize(10); pdf.text(`${query} · ${commune || city} · ${new Date().toLocaleDateString("es-CL")}`,16,40);
-    pdf.setTextColor(255,255,255); pdf.setFontSize(11); pdf.text(`${filtered.length} prospectos calificados · ${filtered.filter(p=>p.score>=80).length} de prioridad alta`,16,52);
+    pdf.setTextColor(255,255,255); pdf.setFontSize(11); pdf.text(`${exportRows.length} prospectos seleccionados · ${exportRows.filter(p=>p.score>=80).length} de prioridad alta`,16,52);
     let y=64;
-    filtered.slice(0,20).forEach((p,i)=>{
+    exportRows.slice(0,20).forEach((p,i)=>{
       if(y>245){pdf.addPage();pdf.setFillColor(8,8,18);pdf.rect(0,0,210,297,"F");y=20;}
       pdf.setTextColor(255,43,133); pdf.setFontSize(9); pdf.text(`#${i+1} · ${p.score}/100`,16,y);
       pdf.setTextColor(255,255,255); pdf.setFontSize(13); pdf.text(p.name,16,y+6,{maxWidth:175});
@@ -418,7 +460,9 @@ export default function LeadIntelligence() {
       if (p.alojaServices?.length) {
         pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(`Aloja Agency: ${p.alojaServices.join(" · ")}`,175),16,y+70);
       }
-      y+=p.alojaServices?.length?86:77;
+      const scriptY=p.alojaServices?.length?80:71;
+      pdf.setTextColor(220,224,236); pdf.text(pdf.splitTextToSize(`Guion sugerido: ${outreachScript(p)}`,175),16,y+scriptY);
+      y+=p.alojaServices?.length?110:101;
     });
     const filename = `pixly-scout-${new Date().toISOString().slice(0,10)}.pdf`;
     const blob = pdf.output("blob");
@@ -446,6 +490,21 @@ export default function LeadIntelligence() {
     setSelected(next);
     setItems((v) => v.map((x) => (x.placeId === next.placeId ? next : x)));
   }
+  async function analyzeOne(prospect: Prospect, signal?: AbortSignal) {
+    if (!prospect.website) return prospect;
+    const r = await fetch("/api/analyze", {
+      method: "POST", signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ website: prospect.website, name: prospect.name, city: prospect.city, category: prospect.category, capacityScore: prospect.capacityScore }),
+    });
+    const data: any = await r.json();
+    if (!r.ok) throw new Error(data.error || "No fue posible analizar");
+    const needScore = Math.min(95, 45 + (data.audit.hasTitle ? 0 : 12) + (data.audit.hasDescription ? 0 : 12) + (data.audit.hasViewport ? 0 : 12) + (data.audit.hasForm ? 0 : 12));
+    const mergedContacts = { ...prospect, ...data.contacts, contactSources: {...prospect.contactSources,...data.contactSources}, phone: data.contacts?.phone || prospect.phone };
+    const contactabilityScore = Math.min(100, (mergedContacts.phone ? 35 : 0) + (mergedContacts.email ? 25 : 0) + (mergedContacts.whatsapp ? 20 : 0) + (mergedContacts.website ? 10 : 0) + (mergedContacts.linkedin || mergedContacts.instagram || mergedContacts.facebook ? 5 : 0) + (mergedContacts.mapsUrl ? 5 : 0));
+    setUsage((current)=>({google:current.google,brave:current.brave+(data.usage?.brave||0)}));
+    return { ...mergedContacts, ...data.recommendations, needScore, contactabilityScore, score: Math.round((prospect.capacityScore ?? 65) * .4 + needScore * .4 + contactabilityScore * .2), reason: data.recommendations?.problems?.join(" ") || `${prospect.reason} Auditoría: ${data.audit.summary}` } as Prospect;
+  }
   async function analyze() {
     if (!selected?.website) {
       setNotice("Esta empresa no tiene sitio web para analizar.");
@@ -454,24 +513,7 @@ export default function LeadIntelligence() {
     setAnalyzing(true);
     setNotice("");
     try {
-      const r = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ website: selected.website, name: selected.name, city: selected.city, category: selected.category, capacityScore: selected.capacityScore }),
-      });
-      const data: any = await r.json();
-      if (!r.ok) throw new Error(data.error || "No fue posible analizar");
-      const needScore = Math.min(95, 45 + (data.audit.hasTitle ? 0 : 12) + (data.audit.hasDescription ? 0 : 12) + (data.audit.hasViewport ? 0 : 12) + (data.audit.hasForm ? 0 : 12));
-      const mergedContacts = { ...selected, ...data.contacts, phone: data.contacts?.phone || selected.phone };
-      const contactabilityScore = Math.min(100, (mergedContacts.phone ? 35 : 0) + (mergedContacts.email ? 25 : 0) + (mergedContacts.whatsapp ? 20 : 0) + (mergedContacts.website ? 10 : 0) + (mergedContacts.linkedin || mergedContacts.instagram || mergedContacts.facebook ? 5 : 0) + (mergedContacts.mapsUrl ? 5 : 0));
-      const next = {
-        ...mergedContacts,
-        ...data.recommendations,
-        needScore,
-        contactabilityScore,
-        score: Math.round((selected.capacityScore ?? 65) * .4 + needScore * .4 + contactabilityScore * .2),
-        reason: data.recommendations?.problems?.join(" ") || `${selected.reason} Auditoría: ${data.audit.summary}`,
-      };
+      const next = await analyzeOne(selected);
       setSelected(next);
       setItems((v) => v.map((x) => (x.placeId === next.placeId ? next : x)));
       setNotice("Sitio analizado y contactos actualizados.");
@@ -484,18 +526,40 @@ export default function LeadIntelligence() {
   async function saveProspect() {
     if (!selected) return;
     try {
-      const key = "pixly-scout-prospectos";
-      const saved = JSON.parse(localStorage.getItem(key) || "[]") as Prospect[];
-      const next = [
-        selected,
-        ...saved.filter((item) => item.placeId !== selected.placeId),
-      ].slice(0, 500);
-      localStorage.setItem(key, JSON.stringify(next));
-      setNotice("Prospecto guardado de forma privada en este navegador.");
+      const response=await fetch("/api/prospects",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({prospect:selected,activity:{at:new Date().toISOString(),type:"guardado",detail:`Estado: ${statuses[selected.status]||selected.status}`}})});
+      const data:any=await response.json(); if(!response.ok)throw new Error(data.error);
+      setSelected(data.prospect); setItems((current)=>current.map((item)=>item.placeId===data.prospect.placeId?data.prospect:item));
+      setNotice("Prospecto guardado permanentemente en Pixly Scout.");
     } catch (e: any) {
       setNotice(e.message || "No fue posible guardar el prospecto.");
     }
   }
+  async function loadSaved() {
+    const response=await fetch("/api/prospects"); const data:any=await response.json();
+    if(!response.ok){setNotice(data.error||"No fue posible cargar los prospectos.");return;}
+    setItems(data.prospects||[]); setSelected(data.prospects?.[0]||null); setSelectedIds(new Set((data.prospects||[]).map((p:Prospect)=>p.placeId))); setSource("saved");
+    setNotice(`${data.prospects?.length||0} prospectos guardados cargados.`);
+  }
+  async function deleteSelectedProspect() {
+    if(!selected)return; const response=await fetch(`/api/prospects?id=${encodeURIComponent(selected.placeId)}`,{method:"DELETE"});
+    if(!response.ok){setNotice("No fue posible eliminar el prospecto.");return;}
+    setItems((current)=>current.filter((item)=>item.placeId!==selected.placeId)); setDetailOpen(false); setSelected(null); setNotice("Prospecto eliminado de la base.");
+  }
+  async function runBatch(ids:Set<string>) {
+    const targets=items.filter((item)=>ids.has(item.placeId)&&item.website);
+    if(!targets.length){setNotice("Selecciona empresas que tengan sitio web.");return;}
+    const controller=new AbortController(); batchController.current=controller; setAnalyzing(true); setBatchProgress({current:0,total:targets.length});
+    let completed=0; let failures=0; const nextFailed=new Set<string>();
+    for(const prospect of targets){
+      if(controller.signal.aborted)break;
+      try{const next=await analyzeOne(prospect,controller.signal);setItems((current)=>current.map((item)=>item.placeId===next.placeId?next:item));if(selected?.placeId===next.placeId)setSelected(next);completed++;}
+      catch(error){if(controller.signal.aborted)break;failures++;nextFailed.add(prospect.placeId);}
+      setBatchProgress({current:completed+failures,total:targets.length});
+    }
+    setFailedIds(nextFailed); setAnalyzing(false); setBatchProgress(null); batchController.current=null; setNotice(controller.signal.aborted?`Análisis cancelado después de ${completed} empresas.`:`Análisis finalizado: ${completed} empresas actualizadas${failures?`, ${failures} pendientes para reintentar`:""}.`);
+  }
+  async function analyzeBatch(){await runBatch(selectedIds);}
+  async function retryFailures(){await runBatch(failedIds);}
 
   useEffect(() => {
     const context = (document as any).modelContext;
@@ -571,8 +635,9 @@ export default function LeadIntelligence() {
               }
             >
               <span className="mr-1.5 size-1.5 rounded-full bg-current" />
-              {source === "live" ? "Datos en vivo" : source === "idle" ? "Sin búsqueda" : "Modo demostración"}
+              {source === "live" ? "Datos en vivo" : source === "saved" ? "Base guardada" : source === "idle" ? "Sin búsqueda" : "Modo demostración"}
             </Badge>
+            <Button size="sm" variant="outline" className="hidden md:flex" onClick={loadSaved}><Database/>Guardados</Button>
             <Button
               size="sm"
               className="hidden sm:flex"
@@ -582,6 +647,7 @@ export default function LeadIntelligence() {
               {analyzing ? <Loader2 className="animate-spin" /> : <Sparkles />}
               Reanalizar selección
             </Button>
+            <Button size="icon-sm" variant="ghost" aria-label="Cerrar sesión" onClick={async()=>{await fetch("/api/auth/logout",{method:"POST"});window.location.reload();}}><LogOut/></Button>
           </div>
         </div>
       </header>
@@ -655,6 +721,7 @@ export default function LeadIntelligence() {
             <Eraser />Limpiar
           </Button>
         </div>
+        {(usage.google>0||usage.brave>0) && <p className="mt-2 text-right text-xs text-muted-foreground">Consumo de esta sesión: Google Places {usage.google} · Brave Search {usage.brave}</p>}
       </section>
 
       <section className="mx-auto grid max-w-[1600px] grid-cols-2 gap-3 px-4 pb-5 lg:grid-cols-4 lg:px-7">
@@ -699,7 +766,7 @@ export default function LeadIntelligence() {
       <section className="mx-auto max-w-[1600px] px-4 pb-8 lg:px-7">
         <div className="overflow-hidden rounded-2xl border bg-card/75">
           <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select value={status} onValueChange={setStatus}>
                 <SelectTrigger className="w-[150px]">
                   <SlidersHorizontal />
@@ -714,13 +781,28 @@ export default function LeadIntelligence() {
                   ))}
                 </SelectContent>
               </Select>
+              <Select value={advancedFilter} onValueChange={setAdvancedFilter}>
+                <SelectTrigger className="w-[190px]"><Target/><SelectValue/></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todas las oportunidades</SelectItem>
+                  <SelectItem value="sin-web">Sin sitio web</SelectItem>
+                  <SelectItem value="sin-whatsapp">Sin WhatsApp</SelectItem>
+                  <SelectItem value="reputacion-brecha">Alta reputación + brecha</SelectItem>
+                  <SelectItem value="intelligence">Pixly Intelligence</SelectItem>
+                  <SelectItem value="pixly">Servicios Pixly</SelectItem>
+                  <SelectItem value="aloja">Hoteles · Aloja</SelectItem>
+                </SelectContent>
+              </Select>
               <span className="text-xs text-muted-foreground">
-                {filtered.length} resultados
+                {selectedIds.size} seleccionados · {filtered.length} resultados
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" onClick={downloadExcel} disabled={!filtered.length}><Download />Excel</Button>
-              <Button size="sm" variant="outline" onClick={downloadPdf} disabled={!filtered.length}><FileText />PDF</Button>
+              {batchProgress && <span className="text-xs text-cyan-300">Analizando {batchProgress.current}/{batchProgress.total}</span>}
+              {analyzing && batchProgress ? <Button size="sm" variant="outline" onClick={()=>batchController.current?.abort()}><Square/>Cancelar</Button> : <Button size="sm" variant="outline" onClick={analyzeBatch} disabled={!selectedIds.size}><Play/>Analizar selección</Button>}
+              {!!failedIds.size && !analyzing && <Button size="sm" variant="outline" onClick={retryFailures}><Loader2/>Reintentar {failedIds.size}</Button>}
+              <Button size="sm" variant="outline" onClick={downloadExcel} disabled={!exportRows.length}><Download />Excel</Button>
+              <Button size="sm" variant="outline" onClick={downloadPdf} disabled={!exportRows.length}><FileText />PDF</Button>
               <div className="flex rounded-lg border p-1">
               <Button
                 size="icon-sm"
@@ -745,6 +827,7 @@ export default function LeadIntelligence() {
             <div className="overflow-x-auto"><Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-10"><input type="checkbox" aria-label="Seleccionar todos" checked={filtered.length>0&&filtered.every((p)=>selectedIds.has(p.placeId))} onChange={(event)=>setSelectedIds((current)=>{const next=new Set(current);filtered.forEach((p)=>{if(event.target.checked)next.add(p.placeId);else next.delete(p.placeId);});return next;})}/></TableHead>
                   <TableHead className="min-w-[250px]">Empresa</TableHead>
                   <TableHead>Oportunidad</TableHead>
                   <TableHead>Contacto</TableHead>
@@ -760,6 +843,7 @@ export default function LeadIntelligence() {
                     className="cursor-pointer"
                     onClick={() => open(p)}
                   >
+                    <TableCell onClick={(event)=>event.stopPropagation()}><input type="checkbox" aria-label={`Seleccionar ${p.name}`} checked={selectedIds.has(p.placeId)} onChange={(event)=>setSelectedIds((current)=>{const next=new Set(current);if(event.target.checked)next.add(p.placeId);else next.delete(p.placeId);return next;})}/></TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <div className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-pink-500/20 to-cyan-400/10 text-cyan-300">
@@ -1015,6 +1099,7 @@ export default function LeadIntelligence() {
                         <div className="truncate text-sm">
                           {value || "No encontrado"}
                         </div>
+                        {contactSource(selected,label) && <div className="text-[10px] text-cyan-300">Fuente: {contactSource(selected,label)}</div>}
                       </div>
                       {href && (
                         <a
@@ -1056,7 +1141,20 @@ export default function LeadIntelligence() {
                     {selected.source}
                   </div>
                 </div>
+                <div>
+                  <label className="mb-2 block text-sm">Responsable</label>
+                  <Input value={selected.owner||""} onChange={(event)=>{const next={...selected,owner:event.target.value};setSelected(next);setItems((current)=>current.map((item)=>item.placeId===next.placeId?next:item));}} placeholder="Nombre del responsable"/>
+                </div>
+                <div>
+                  <label className="mb-2 block text-sm">Próxima acción</label>
+                  <Input type="date" value={selected.nextActionAt||""} onChange={(event)=>{const next={...selected,nextActionAt:event.target.value};setSelected(next);setItems((current)=>current.map((item)=>item.placeId===next.placeId?next:item));}}/>
+                </div>
               </div>
+              <div className="rounded-xl border bg-white/[.025] p-4">
+                <h3 className="text-sm font-medium">Guion comercial sugerido</h3>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{outreachScript(selected)}</p>
+              </div>
+              {!!selected.history?.length && <div><h3 className="mb-2 text-sm font-medium">Historial</h3><div className="max-h-36 space-y-2 overflow-y-auto">{[...selected.history].reverse().map((entry,index)=><div key={`${entry.at}-${index}`} className="rounded-lg border px-3 py-2 text-xs"><span className="text-muted-foreground">{new Date(entry.at).toLocaleString("es-CL")}</span><span className="ml-2">{entry.detail}</span></div>)}</div></div>}
               <div>
                 <label className="mb-2 block text-sm">Notas</label>
                 <Textarea
@@ -1070,11 +1168,11 @@ export default function LeadIntelligence() {
                   rows={3}
                 />
               </div>
-              <div className="flex justify-between gap-2">
-                <Button variant="outline" onClick={() => setDetailOpen(false)}>
+              <div className="flex flex-wrap justify-between gap-2">
+                <div className="flex gap-2"><Button variant="outline" onClick={() => setDetailOpen(false)}>
                   <X />
                   Cerrar
-                </Button>
+                </Button><Button variant="outline" className="text-pink-400" onClick={deleteSelectedProspect}><Trash2/>Eliminar</Button></div>
                 <Button onClick={saveProspect}>
                   <Save />
                   Guardar prospecto
