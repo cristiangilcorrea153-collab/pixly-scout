@@ -299,9 +299,9 @@ export default function LeadIntelligence() {
   ).length;
 
   useEffect(() => {
-    const scoutTimer = window.setTimeout(() => setShowScout(true), 2000);
-    const leaveTimer = window.setTimeout(() => setIntroLeaving(true), 3400);
-    const finishTimer = window.setTimeout(() => setIntroVisible(false), 3900);
+    const scoutTimer = window.setTimeout(() => setShowScout(true), 1700);
+    const leaveTimer = window.setTimeout(() => setIntroLeaving(true), 3000);
+    const finishTimer = window.setTimeout(() => setIntroVisible(false), 3500);
     return () => {
       window.clearTimeout(scoutTimer);
       window.clearTimeout(leaveTimer);
@@ -470,7 +470,9 @@ export default function LeadIntelligence() {
         <div className={`pixly-intro ${introLeaving ? "pixly-intro--leaving" : ""}`} aria-label="Pixly Scout">
           <div className="pixly-intro__glow" />
           <div className="pixly-intro__brand">
-            <img className="pixly-intro__logo" src="/pixly-logo.png" alt="" width={76} height={76} />
+            <div className="pixly-intro__logo" aria-hidden="true">
+              {Array.from({ length: 9 }, (_, index) => <span key={index} />)}
+            </div>
             <div className="pixly-intro__name">
               <span className="pixly-intro__pixly">pixly</span>
               <span className={`pixly-intro__scout ${showScout ? "pixly-intro__scout--visible" : ""}`}>scout</span>
