@@ -370,12 +370,11 @@ export default function LeadIntelligence() {
       });
       const data: any = await r.json();
       if (!r.ok) throw new Error(data.error || "No fue posible analizar");
-      const foundContacts = [data.contacts?.email, data.contacts?.phone, data.contacts?.whatsapp, selected.website].filter(Boolean).length;
       const needScore = Math.min(95, 45 + (data.audit.hasTitle ? 0 : 12) + (data.audit.hasDescription ? 0 : 12) + (data.audit.hasViewport ? 0 : 12) + (data.audit.hasForm ? 0 : 12));
-      const contactabilityScore = Math.min(100, 30 + foundContacts * 18);
+      const mergedContacts = { ...selected, ...data.contacts, phone: data.contacts?.phone || selected.phone };
+      const contactabilityScore = Math.min(100, (mergedContacts.phone ? 35 : 0) + (mergedContacts.email ? 25 : 0) + (mergedContacts.whatsapp ? 20 : 0) + (mergedContacts.website ? 10 : 0) + (mergedContacts.linkedin || mergedContacts.instagram || mergedContacts.facebook ? 5 : 0) + (mergedContacts.mapsUrl ? 5 : 0));
       const next = {
-        ...selected,
-        ...data.contacts,
+        ...mergedContacts,
         needScore,
         contactabilityScore,
         score: Math.round((selected.capacityScore ?? 65) * .4 + needScore * .4 + contactabilityScore * .2),
@@ -473,7 +472,7 @@ export default function LeadIntelligence() {
               disabled={analyzing}
             >
               {analyzing ? <Loader2 className="animate-spin" /> : <Sparkles />}
-              Analizar selección
+              Reanalizar selección
             </Button>
           </div>
         </div>
