@@ -22,6 +22,7 @@ export type PublicProfiles = {
   instagram?: string;
   facebook?: string;
   email?: string;
+  apiRequests?: number;
 };
 
 export type BusinessRecommendations = {
@@ -115,7 +116,7 @@ function companyTokens(name: string) {
   return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((token) => token.length >= 4 && !ignored.has(token));
 }
 
-export async function searchPublicProfiles(name: string, city: string, website?: string): Promise<PublicProfiles> {
+export async function searchPublicProfiles(name: string, city: string, website?: string, needs: { linkedin?: boolean; social?: boolean; email?: boolean } = { linkedin: true, social: true, email: true }): Promise<PublicProfiles> {
   const key = process.env.BRAVE_SEARCH_API_KEY;
   if (!key) return {};
   const domain = website ? safeUrl(website)?.hostname.replace(/^www\./, "") : undefined;
@@ -135,10 +136,11 @@ export async function searchPublicProfiles(name: string, city: string, website?:
     }
   };
   try {
-    const [linkedinResults, socialResults] = await Promise.all([
-      runSearch(`"${name}" "${city}" site:linkedin.com/company`),
-      runSearch(`"${name}" "${city}" (site:instagram.com OR site:facebook.com)`),
-    ]);
+    const queries = [
+      needs.linkedin ? runSearch(`"${name}" "${city}" site:linkedin.com/company`) : Promise.resolve([]),
+      needs.social || needs.email ? runSearch(`"${name}" "${city}" (site:instagram.com OR site:facebook.com OR "${website || ""}")`) : Promise.resolve([]),
+    ];
+    const [linkedinResults, socialResults] = await Promise.all(queries);
     const tokens = companyTokens(name);
     const results = [...linkedinResults, ...socialResults].filter((result: any) => {
       const text = `${result.title || ""} ${result.description || ""} ${result.url || ""}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -152,9 +154,10 @@ export async function searchPublicProfiles(name: string, city: string, website?:
       instagram: urlFor(/https?:\/\/(?:www\.)?instagram\.com\/(?!p\/|reel\/|stories\/)/i),
       facebook: urlFor(/https?:\/\/(?:www\.)?facebook\.com\/(?!share\/|posts\/|watch\/)/i),
       email,
+      apiRequests: Number(Boolean(needs.linkedin)) + Number(Boolean(needs.social || needs.email)),
     };
   } catch {
-    return {};
+    return { apiRequests: 0 };
   }
 }
 
