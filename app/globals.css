@@ -129,13 +129,35 @@ body {
 }
 .pixly-intro__brand { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1.25rem; }
 .pixly-intro__logo {
-  width: 4.75rem;
-  height: 4.75rem;
-  object-fit: contain;
-  animation: pixly-logo-in .9s cubic-bezier(.2,.8,.2,1) both;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: clamp(.42rem, 1vw, .72rem);
+  width: clamp(7rem, 13vw, 10rem);
+  height: clamp(7rem, 13vw, 10rem);
+  transform: rotate(-1deg);
 }
+.pixly-intro__logo span {
+  border-radius: 24%;
+  opacity: 0;
+  transform: translate(var(--tile-x, 0), var(--tile-y, 0)) scale(.72) rotate(var(--tile-r, 0deg));
+  filter: blur(3px);
+  animation: pixly-tile-build .58s cubic-bezier(.22,1,.36,1) forwards;
+}
+.pixly-intro__logo span:nth-child(1), .pixly-intro__logo span:nth-child(6), .pixly-intro__logo span:nth-child(8) { background: #ff2b85; }
+.pixly-intro__logo span:nth-child(2), .pixly-intro__logo span:nth-child(7) { background: #8f36ff; }
+.pixly-intro__logo span:nth-child(3), .pixly-intro__logo span:nth-child(4) { background: #25d9f2; }
+.pixly-intro__logo span:nth-child(5), .pixly-intro__logo span:nth-child(9) { background: #c7f72f; }
+.pixly-intro__logo span:nth-child(1) { --tile-x: -3.3rem; --tile-y: -.25rem; --tile-r: -12deg; animation-delay: .02s; }
+.pixly-intro__logo span:nth-child(2) { --tile-x: -.15rem; --tile-y: -2.8rem; --tile-r: 9deg; animation-delay: .09s; }
+.pixly-intro__logo span:nth-child(3) { --tile-x: 3.2rem; --tile-y: -.4rem; --tile-r: 13deg; animation-delay: .16s; }
+.pixly-intro__logo span:nth-child(4) { --tile-x: -2.8rem; --tile-y: 1.5rem; --tile-r: -18deg; animation-delay: .25s; }
+.pixly-intro__logo span:nth-child(5) { --tile-x: .1rem; --tile-y: 2.8rem; --tile-r: 12deg; animation-delay: .31s; }
+.pixly-intro__logo span:nth-child(6) { --tile-x: 3rem; --tile-y: -.8rem; --tile-r: 17deg; animation-delay: .38s; }
+.pixly-intro__logo span:nth-child(7) { --tile-x: -2.4rem; --tile-y: 2.6rem; --tile-r: -16deg; animation-delay: .46s; }
+.pixly-intro__logo span:nth-child(8) { --tile-x: .2rem; --tile-y: 3.1rem; --tile-r: 14deg; animation-delay: .53s; }
+.pixly-intro__logo span:nth-child(9) { --tile-x: 3rem; --tile-y: 2.5rem; --tile-r: 18deg; animation-delay: .60s; }
 .pixly-intro__name { display: flex; align-items: baseline; justify-content: center; gap: .45em; min-height: 4.5rem; font-size: clamp(2.8rem, 8vw, 5.5rem); font-weight: 750; letter-spacing: -.065em; }
-.pixly-intro__pixly { color: #f7f8fc; animation: pixly-word-in .9s .25s cubic-bezier(.2,.8,.2,1) both; }
+.pixly-intro__pixly { color: #f7f8fc; animation: pixly-word-in .7s .7s cubic-bezier(.2,.8,.2,1) both; }
 .pixly-intro__scout {
   color: #25d9f2;
   opacity: 0;
@@ -144,9 +166,13 @@ body {
   transition: opacity .65s ease, filter .65s ease, transform .65s cubic-bezier(.2,.8,.2,1);
 }
 .pixly-intro__scout--visible { opacity: 1; filter: blur(0); transform: translateX(0); }
-@keyframes pixly-logo-in { from { opacity: 0; transform: scale(.72) rotate(-8deg); filter: blur(8px); } to { opacity: 1; transform: scale(1) rotate(0); filter: blur(0); } }
+@keyframes pixly-tile-build {
+  0% { opacity: 0; transform: translate(var(--tile-x, 0), var(--tile-y, 0)) scale(.72) rotate(var(--tile-r, 0deg)); filter: blur(3px); }
+  72% { opacity: 1; transform: translate(0, 0) scale(1.07) rotate(-2deg); filter: blur(0); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0); filter: blur(0); }
+}
 @keyframes pixly-word-in { from { opacity: 0; transform: translateY(18px); filter: blur(8px); } to { opacity: 1; transform: translateY(0); filter: blur(0); } }
 @keyframes pixly-glow { 0% { opacity: 0; transform: scale(.7); } 45% { opacity: 1; } 100% { opacity: .55; transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) {
-  .pixly-intro, .pixly-intro__logo, .pixly-intro__pixly, .pixly-intro__glow, .pixly-intro__scout { animation: none; transition-duration: .01ms; }
+  .pixly-intro, .pixly-intro__logo span, .pixly-intro__pixly, .pixly-intro__glow, .pixly-intro__scout { animation: none; transition-duration: .01ms; opacity: 1; filter: none; transform: none; }
 }
