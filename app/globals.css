@@ -134,7 +134,7 @@ body {
   gap: clamp(.42rem, 1vw, .72rem);
   width: clamp(7rem, 13vw, 10rem);
   height: clamp(7rem, 13vw, 10rem);
-  transform: rotate(-1deg);
+  transform: rotate(0deg);
 }
 .pixly-intro__logo span {
   border-radius: 24%;
