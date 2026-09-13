@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { analyzeWebsite, definitiveScores } from "@/lib/website-analysis";
+import { analyzeWebsite, definitiveScores, searchPublicProfiles } from "@/lib/website-analysis";
 
 const demoCompanies = [
   ["ClimaSur Servicios","Climatización",92,4.8,87,"Providencia","+56 2 2345 6789","contacto@climasur.cl"],
@@ -31,15 +31,19 @@ export async function GET(request:NextRequest){
   for(let index=0;index<baseProspects.length;index+=4){
     const batch=baseProspects.slice(index,index+4);
     const enriched=await Promise.all(batch.map(async(prospect:any)=>{
-      if(!prospect.website)return prospect;
       try{
-        const result=await analyzeWebsite(prospect.website); analyzed++;
-        const merged={...prospect,...result.contacts,phone:result.contacts.phone||prospect.phone,reason:`${prospect.reason} Auditoría: ${result.audit.summary}`,source:"Google Places + sitio web"};
-        return {...merged,...definitiveScores(merged,result.audit)};
+        const [site,publicProfiles]=await Promise.all([
+          prospect.website?analyzeWebsite(prospect.website).catch(()=>null):Promise.resolve(null),
+          searchPublicProfiles(prospect.name,prospect.city,prospect.website),
+        ]);
+        if(site)analyzed++;
+        const contacts={...(site?.contacts||{}),...publicProfiles,email:site?.contacts.email||publicProfiles.email,linkedin:site?.contacts.linkedin||publicProfiles.linkedin,instagram:site?.contacts.instagram||publicProfiles.instagram,facebook:site?.contacts.facebook||publicProfiles.facebook};
+        const merged={...prospect,...contacts,phone:contacts.phone||prospect.phone,reason:site?`${prospect.reason} Auditoría: ${site.audit.summary}`:prospect.reason,source:site?"Google Places + sitio web + búsqueda web":"Google Places + búsqueda web"};
+        return {...merged,...definitiveScores(merged,site?.audit)};
       }catch{return prospect}
     }));
     prospects.push(...enriched);
   }
   prospects.sort((a:any,b:any)=>b.score-a.score);
-  return NextResponse.json({mode:"live",prospects,notice:prospects.length?`Se priorizaron ${prospects.length} empresas y se analizaron ${analyzed} sitios web para completar contactos.`:"No se encontraron empresas que superen el perfil económico definido."});
+  return NextResponse.json({mode:"live",prospects,notice:prospects.length?`Se priorizaron ${prospects.length} empresas, se analizaron ${analyzed} sitios web y se buscaron perfiles públicos en LinkedIn, Instagram y Facebook.`:"No se encontraron empresas que superen el perfil económico definido."});
 }
