@@ -26,16 +26,18 @@ export type PublicProfiles = {
 
 export type BusinessRecommendations = {
   problems: string[];
+  intelligenceServices: string[];
   pixlyServices: string[];
   alojaServices: string[];
 };
 
 export function buildRecommendations(
   category: string,
-  prospect: { website?: string; email?: string; whatsapp?: string; linkedin?: string; instagram?: string; facebook?: string },
+  prospect: { capacityScore?: number; website?: string; email?: string; whatsapp?: string; linkedin?: string; instagram?: string; facebook?: string },
   audit?: WebsiteAnalysis["audit"],
 ): BusinessRecommendations {
   const problems: string[] = [];
+  const intelligenceServices = new Set<string>();
   const pixlyServices = new Set<string>();
   const alojaServices = new Set<string>();
   const hotel = /hotel|hostal|resort|alojamiento|apart\s?hotel|cabañ/i.test(category);
@@ -43,26 +45,32 @@ export function buildRecommendations(
   if (!prospect.website) {
     problems.push("No se detectó un sitio web propio para captar búsquedas, consultas o reservas.");
     pixlyServices.add("Diseño y desarrollo de sitio web orientado a conversión");
+    intelligenceServices.add("Pixly Signals AI — competencia, tendencias de búsqueda y señales de mercado");
+    intelligenceServices.add("Pixly Audience AI — recorridos, puntos de abandono y oportunidades de remarketing");
     if (hotel) { alojaServices.add("Producto"); alojaServices.add("Presencia"); }
   }
   if (audit && !audit.hasTitle) {
     problems.push("El sitio no presenta un título SEO adecuado.");
     pixlyServices.add("SEO técnico y optimización de contenidos");
+    intelligenceServices.add("Pixly Signals AI — competencia, tendencias de búsqueda y señales de mercado");
     if (hotel) alojaServices.add("Captación");
   }
   if (audit && !audit.hasDescription) {
     problems.push("Falta una descripción SEO clara para atraer clics desde buscadores.");
     pixlyServices.add("Estrategia SEO y redacción de metadatos");
+    intelligenceServices.add("Pixly Content AI — rendimiento creativo, comparación de mensajes e hipótesis A/B");
     if (hotel) alojaServices.add("Captación");
   }
   if (audit && !audit.hasViewport) {
     problems.push("La experiencia móvil no está correctamente configurada.");
     pixlyServices.add("Optimización web y experiencia móvil");
+    intelligenceServices.add("Pixly Audience AI — segmentación, recorridos y puntos de abandono");
     if (hotel) alojaServices.add("Producto");
   }
   if (audit && !audit.hasForm) {
     problems.push("No se detectó un formulario que convierta visitas en oportunidades.");
     pixlyServices.add("Optimización de conversión y formularios de contacto");
+    intelligenceServices.add("Pixly Audience AI — segmentación, recorridos y oportunidades de remarketing");
     if (hotel) alojaServices.add("Conversión");
   }
   if (!prospect.email) {
@@ -77,11 +85,15 @@ export function buildRecommendations(
   if (!prospect.instagram && !prospect.facebook && !prospect.linkedin) {
     problems.push("No se encontraron perfiles sociales corporativos verificables.");
     pixlyServices.add("Estrategia y gestión de presencia en redes sociales");
+    intelligenceServices.add("Pixly Marketing AI — rendimiento multicanal y recomendaciones sobre campañas");
+    intelligenceServices.add("Pixly Content AI — rendimiento creativo, fatiga publicitaria e hipótesis A/B");
     if (hotel) { alojaServices.add("Presencia"); alojaServices.add("Red de Embajadores Aloja"); }
   }
   if (!problems.length) {
     problems.push("La base digital está presente; falta validar diferenciación, captación y rendimiento comercial.");
     pixlyServices.add("Auditoría digital, estrategia de crecimiento y optimización de conversión");
+    intelligenceServices.add("Pixly Marketing AI — rendimiento multicanal, CPA, CPL, ROAS y conversiones");
+    intelligenceServices.add("Pixly Signals AI — competencia, tendencias de búsqueda y señales de mercado");
     if (hotel) { alojaServices.add("Estrategia"); alojaServices.add("Medición"); }
   }
   if (hotel) {
@@ -89,7 +101,13 @@ export function buildRecommendations(
     alojaServices.add("Medición");
     alojaServices.add("Transferencia");
   }
-  return { problems, pixlyServices: [...pixlyServices], alojaServices: [...alojaServices] };
+  if ((prospect.capacityScore || 0) >= 75) {
+    intelligenceServices.add("Pixly Budget AI — presupuesto, retorno y escenarios de inversión");
+  }
+  if (!intelligenceServices.size) {
+    intelligenceServices.add("Pixly Marketing AI — rendimiento multicanal, CPA, CPL, ROAS y conversiones");
+  }
+  return { problems, intelligenceServices: [...intelligenceServices], pixlyServices: [...pixlyServices], alojaServices: [...alojaServices] };
 }
 
 function companyTokens(name: string) {
