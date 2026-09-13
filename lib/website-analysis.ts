@@ -17,6 +17,53 @@ export type WebsiteAnalysis = {
   };
 };
 
+export type PublicProfiles = {
+  linkedin?: string;
+  instagram?: string;
+  facebook?: string;
+  email?: string;
+};
+
+function companyTokens(name: string) {
+  const ignored = new Set(["restaurant", "restaurante", "spa", "ltda", "limitada", "chile", "santiago", "servicios", "empresa"]);
+  return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((token) => token.length >= 4 && !ignored.has(token));
+}
+
+export async function searchPublicProfiles(name: string, city: string, website?: string): Promise<PublicProfiles> {
+  const key = process.env.BRAVE_SEARCH_API_KEY;
+  if (!key) return {};
+  const domain = website ? safeUrl(website)?.hostname.replace(/^www\./, "") : undefined;
+  const query = `"${name}" "${city}" (site:linkedin.com/company OR site:instagram.com OR site:facebook.com)`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=10&country=cl&search_lang=es`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json", "X-Subscription-Token": key },
+    });
+    if (!response.ok) return {};
+    const data = await response.json() as any;
+    const tokens = companyTokens(name);
+    const results = (data.web?.results || []).filter((result: any) => {
+      const text = `${result.title || ""} ${result.description || ""} ${result.url || ""}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      return tokens.length === 0 || tokens.some((token) => text.includes(token)) || (domain && text.includes(domain));
+    });
+    const urlFor = (pattern: RegExp) => results.find((result: any) => pattern.test(result.url || ""))?.url;
+    const allText = results.map((result: any) => `${result.title || ""} ${result.description || ""}`).join(" ");
+    const email = allText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];
+    return {
+      linkedin: urlFor(/https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\//i),
+      instagram: urlFor(/https?:\/\/(?:www\.)?instagram\.com\/(?!p\/|reel\/|stories\/)/i),
+      facebook: urlFor(/https?:\/\/(?:www\.)?facebook\.com\/(?!share\/|posts\/|watch\/)/i),
+      email,
+    };
+  } catch {
+    return {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function safeUrl(value: string) {
   try {
     const url = new URL(value);
