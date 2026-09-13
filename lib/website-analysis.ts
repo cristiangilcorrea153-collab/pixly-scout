@@ -33,18 +33,28 @@ export async function searchPublicProfiles(name: string, city: string, website?:
   const key = process.env.BRAVE_SEARCH_API_KEY;
   if (!key) return {};
   const domain = website ? safeUrl(website)?.hostname.replace(/^www\./, "") : undefined;
-  const query = `"${name}" "${city}" (site:linkedin.com/company OR site:instagram.com OR site:facebook.com)`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
+  const runSearch = async (query: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=10&country=cl&search_lang=es`, {
+        signal: controller.signal,
+        headers: { Accept: "application/json", "X-Subscription-Token": key },
+      });
+      if (!response.ok) return [];
+      const data = await response.json() as any;
+      return data.web?.results || [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
-    const response = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=10&country=cl&search_lang=es`, {
-      signal: controller.signal,
-      headers: { Accept: "application/json", "X-Subscription-Token": key },
-    });
-    if (!response.ok) return {};
-    const data = await response.json() as any;
+    const [linkedinResults, socialResults] = await Promise.all([
+      runSearch(`"${name}" "${city}" site:linkedin.com/company`),
+      runSearch(`"${name}" "${city}" (site:instagram.com OR site:facebook.com)`),
+    ]);
     const tokens = companyTokens(name);
-    const results = (data.web?.results || []).filter((result: any) => {
+    const results = [...linkedinResults, ...socialResults].filter((result: any) => {
       const text = `${result.title || ""} ${result.description || ""} ${result.url || ""}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       return tokens.length === 0 || tokens.some((token) => text.includes(token)) || (domain && text.includes(domain));
     });
@@ -59,8 +69,6 @@ export async function searchPublicProfiles(name: string, city: string, website?:
     };
   } catch {
     return {};
-  } finally {
-    clearTimeout(timer);
   }
 }
 
