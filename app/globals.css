@@ -106,3 +106,47 @@ body {
 ::selection { background: #ff2b85; color: #090910; }
 .score-ring { background: conic-gradient(#c7f336 calc(var(--score) * 1%), #25263d 0); }
 .map-grid { background-image: linear-gradient(rgba(37,217,242,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(37,217,242,.06) 1px, transparent 1px); background-size: 34px 34px; }
+
+.pixly-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #080812;
+  opacity: 1;
+  transition: opacity .5s ease, visibility .5s ease;
+}
+.pixly-intro--leaving { opacity: 0; visibility: hidden; }
+.pixly-intro__glow {
+  position: absolute;
+  width: 28rem;
+  height: 28rem;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255,43,133,.16), rgba(37,217,242,.07) 42%, transparent 70%);
+  animation: pixly-glow 2.8s ease-in-out both;
+}
+.pixly-intro__brand { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1.25rem; }
+.pixly-intro__logo {
+  width: 4.75rem;
+  height: 4.75rem;
+  object-fit: contain;
+  animation: pixly-logo-in .9s cubic-bezier(.2,.8,.2,1) both;
+}
+.pixly-intro__name { display: flex; align-items: baseline; justify-content: center; gap: .45em; min-height: 4.5rem; font-size: clamp(2.8rem, 8vw, 5.5rem); font-weight: 750; letter-spacing: -.065em; }
+.pixly-intro__pixly { color: #f7f8fc; animation: pixly-word-in .9s .25s cubic-bezier(.2,.8,.2,1) both; }
+.pixly-intro__scout {
+  color: #25d9f2;
+  opacity: 0;
+  filter: blur(10px);
+  transform: translateX(-.35em);
+  transition: opacity .65s ease, filter .65s ease, transform .65s cubic-bezier(.2,.8,.2,1);
+}
+.pixly-intro__scout--visible { opacity: 1; filter: blur(0); transform: translateX(0); }
+@keyframes pixly-logo-in { from { opacity: 0; transform: scale(.72) rotate(-8deg); filter: blur(8px); } to { opacity: 1; transform: scale(1) rotate(0); filter: blur(0); } }
+@keyframes pixly-word-in { from { opacity: 0; transform: translateY(18px); filter: blur(8px); } to { opacity: 1; transform: translateY(0); filter: blur(0); } }
+@keyframes pixly-glow { 0% { opacity: 0; transform: scale(.7); } 45% { opacity: 1; } 100% { opacity: .55; transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) {
+  .pixly-intro, .pixly-intro__logo, .pixly-intro__pixly, .pixly-intro__glow, .pixly-intro__scout { animation: none; transition-duration: .01ms; }
+}
