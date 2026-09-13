@@ -132,7 +132,8 @@ export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
   const links = linksFrom(html, url);
   const emails = [...new Set(
     (html.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
-      .filter((email) => !/example|sentry|wixpress|domain/i.test(email)),
+      .filter((email) => !/example|sentry|wixpress|domain/i.test(email))
+      .filter((email) => !/\.(png|jpe?g|gif|svg|webp|avif|css|js|woff2?)$/i.test(email)),
   )];
   const social = (domain: string) => links.find((href) => href.toLowerCase().includes(domain));
   const tel = links.find((href) => href.toLowerCase().startsWith("tel:"));
@@ -143,12 +144,22 @@ export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
   const hasForm = /<form\b/i.test(html);
   const missing = [!hasTitle && "título SEO", !hasDescription && "descripción", !hasViewport && "configuración móvil", !hasForm && "formulario de contacto"].filter(Boolean);
   const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0];
+  let whatsappNumber: string | undefined;
+  if (whatsapp) {
+    try {
+      const whatsappUrl = new URL(whatsapp);
+      const candidate = whatsappUrl.hostname.includes("wa.me")
+        ? whatsappUrl.pathname.replace(/\D/g, "")
+        : (whatsappUrl.searchParams.get("phone") || "").replace(/\D/g, "");
+      if (/^56\d{9}$/.test(candidate)) whatsappNumber = candidate;
+    } catch { /* Se omiten enlaces que no contienen un número chileno válido. */ }
+  }
 
   return {
     contacts: {
       email: emails[0],
       phone,
-      whatsapp: whatsapp?.replace(/\D/g, "").slice(-12),
+      whatsapp: whatsappNumber,
       linkedin: social("linkedin.com"),
       instagram: social("instagram.com"),
       facebook: social("facebook.com"),
