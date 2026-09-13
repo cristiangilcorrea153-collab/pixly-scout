@@ -256,6 +256,9 @@ function Channel({
 }
 
 export default function LeadIntelligence() {
+  const [introVisible, setIntroVisible] = useState(true);
+  const [showScout, setShowScout] = useState(false);
+  const [introLeaving, setIntroLeaving] = useState(false);
   const [query, setQuery] = useState("restaurantes");
   const [city, setCity] = useState("Santiago");
   const [minRating, setMinRating] = useState("4");
@@ -281,6 +284,17 @@ export default function LeadIntelligence() {
   const withContact = items.filter(
     (x) => x.phone || x.email || x.whatsapp,
   ).length;
+
+  useEffect(() => {
+    const scoutTimer = window.setTimeout(() => setShowScout(true), 2000);
+    const leaveTimer = window.setTimeout(() => setIntroLeaving(true), 3400);
+    const finishTimer = window.setTimeout(() => setIntroVisible(false), 3900);
+    return () => {
+      window.clearTimeout(scoutTimer);
+      window.clearTimeout(leaveTimer);
+      window.clearTimeout(finishTimer);
+    };
+  }, []);
 
   async function search() {
     setLoading(true);
@@ -439,6 +453,18 @@ export default function LeadIntelligence() {
 
   return (
     <main className="min-h-screen text-foreground">
+      {introVisible && (
+        <div className={`pixly-intro ${introLeaving ? "pixly-intro--leaving" : ""}`} aria-label="Pixly Scout">
+          <div className="pixly-intro__glow" />
+          <div className="pixly-intro__brand">
+            <img className="pixly-intro__logo" src="/pixly-logo.png" alt="" width={76} height={76} />
+            <div className="pixly-intro__name">
+              <span className="pixly-intro__pixly">pixly</span>
+              <span className={`pixly-intro__scout ${showScout ? "pixly-intro__scout--visible" : ""}`}>scout</span>
+            </div>
+          </div>
+        </div>
+      )}
       <header className="sticky top-0 z-40 border-b bg-[#080812]/90 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between px-4 lg:px-7">
           <div className="flex items-center gap-3">
