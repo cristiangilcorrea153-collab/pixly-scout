@@ -84,6 +84,7 @@ type Prospect = {
   estimatedBudget?: string;
   recommendedService?: string;
   problems?: string[];
+  intelligenceServices?: string[];
   pixlyServices?: string[];
   alojaServices?: string[];
   priceLevel?: string;
@@ -362,6 +363,7 @@ export default function LeadIntelligence() {
       "Necesidad digital": p.needScore ?? "", "Contactabilidad": p.contactabilityScore ?? "",
       "Presupuesto estimado": p.estimatedBudget ?? "", "Plan Pixly recomendado": p.recommendedService ?? "",
       "Problemas encontrados": (p.problems || [p.reason]).join(" | "),
+      "Servicios Pixly Intelligence": (p.intelligenceServices || []).join(" | "),
       "Servicios Pixly específicos": (p.pixlyServices || []).join(" | "),
       "Servicios Aloja Agency": (p.alojaServices || []).join(" | "),
       Calificación: p.rating, Reseñas: p.reviews,
@@ -401,12 +403,14 @@ export default function LeadIntelligence() {
       const socialLine = `Web: ${p.website || "No encontrado"}   LinkedIn: ${p.linkedin || "No encontrado"}   Instagram: ${p.instagram || "No encontrado"}   Facebook: ${p.facebook || "No encontrado"}`;
       pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(contactLine,175),16,y+31);
       pdf.setTextColor(170,176,196); pdf.text(pdf.splitTextToSize(socialLine,175),16,y+39);
+      const intelligenceLine = `Pixly Intelligence: ${(p.intelligenceServices || ["Diagnóstico de marketing"]).join(" · ")}`;
       const pixlyLine = `Pixly: ${(p.pixlyServices || [p.recommendedService || "Servicio por definir"]).join(" · ")}`;
-      pdf.setTextColor(199,243,54); pdf.text(pdf.splitTextToSize(pixlyLine,175),16,y+52);
+      pdf.setTextColor(166,103,255); pdf.text(pdf.splitTextToSize(intelligenceLine,175),16,y+52);
+      pdf.setTextColor(199,243,54); pdf.text(pdf.splitTextToSize(pixlyLine,175),16,y+61);
       if (p.alojaServices?.length) {
-        pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(`Aloja Agency: ${p.alojaServices.join(" · ")}`,175),16,y+61);
+        pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(`Aloja Agency: ${p.alojaServices.join(" · ")}`,175),16,y+70);
       }
-      y+=p.alojaServices?.length?76:68;
+      y+=p.alojaServices?.length?86:77;
     });
     pdf.save(`pixly-scout-${new Date().toISOString().slice(0,10)}.pdf`);
   }
@@ -431,7 +435,7 @@ export default function LeadIntelligence() {
       const r = await fetch("/api/analyze", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ website: selected.website, name: selected.name, city: selected.city, category: selected.category }),
+        body: JSON.stringify({ website: selected.website, name: selected.name, city: selected.city, category: selected.category, capacityScore: selected.capacityScore }),
       });
       const data: any = await r.json();
       if (!r.ok) throw new Error(data.error || "No fue posible analizar");
@@ -897,16 +901,24 @@ export default function LeadIntelligence() {
                 <div className="rounded-xl border p-3"><p className="flex items-center gap-2 text-xs text-muted-foreground"><DollarSign className="size-4"/>Capacidad mínima estimada</p><p className="mt-1 font-medium">{selected.estimatedBudget || "Desde $300.000 CLP/mes"}</p></div>
                 <div className="rounded-xl border p-3"><p className="flex items-center gap-2 text-xs text-muted-foreground"><BriefcaseBusiness className="size-4"/>Plan Pixly recomendado</p><p className="mt-1 font-medium text-lime-300">{selected.recommendedService || "Auditoría Pixly"}</p></div>
               </div>
+              <div className="rounded-xl border border-violet-400/20 bg-violet-400/[.04] p-4">
+                <h3 className="font-medium text-violet-300">1. Pixly Intelligence</h3>
+                <p className="mt-1 text-xs text-muted-foreground">Inteligencia artificial aplicada a datos de marketing para convertir hallazgos en prioridades y decisiones.</p>
+                <ul className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
+                  {(selected.intelligenceServices || ["Pixly Marketing AI — diagnóstico de rendimiento multicanal"]).map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-violet-300"/><span>{service}</span></li>)}
+                </ul>
+                <a href="https://pixlyaimarketing.com/marketing-intelligence" target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs text-violet-300 hover:underline">Conocer Pixly Intelligence <ExternalLink className="size-3"/></a>
+              </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border border-lime-300/20 bg-lime-300/[.03] p-4">
-                  <h3 className="font-medium text-lime-300">Soluciones específicas de Pixly</h3>
+                  <h3 className="font-medium text-lime-300">2. Servicios específicos de Pixly</h3>
                   <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
                     {(selected.pixlyServices || ["Auditoría digital y estrategia de crecimiento"]).map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-lime-300"/><span>{service}</span></li>)}
                   </ul>
                 </div>
                 {!!selected.alojaServices?.length && (
                   <div className="rounded-xl border border-cyan-300/20 bg-cyan-300/[.03] p-4">
-                    <h3 className="font-medium text-cyan-300">Soluciones para hoteles · Aloja Agency</h3>
+                    <h3 className="font-medium text-cyan-300">3. Soluciones para hoteles · Aloja Agency</h3>
                     <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
                       {selected.alojaServices.map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-cyan-300"/><span>{service}</span></li>)}
                     </ul>
