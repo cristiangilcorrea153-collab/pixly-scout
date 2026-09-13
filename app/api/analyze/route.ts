@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeWebsite, buildRecommendations, searchPublicProfiles, type PublicProfiles } from "@/lib/website-analysis";
+import { isAuthenticated } from "@/lib/auth";
 
 export async function POST(request:NextRequest){
+  if(!await isAuthenticated())return NextResponse.json({error:"No autorizado"},{status:401});
   const {website,name,city,category,capacityScore}=await request.json() as {website?:string;name?:string;city?:string;category?:string;capacityScore?:number};
   if(!website)return NextResponse.json({error:"Sitio web no válido."},{status:400});
   try{
-    const [site,publicProfiles]=await Promise.all([analyzeWebsite(website),name?searchPublicProfiles(name,city||"Chile",website):Promise.resolve({} as PublicProfiles)]);
+    const site=await analyzeWebsite(website);
+    const publicProfiles=name?await searchPublicProfiles(name,city||"Chile",website,{linkedin:!site.contacts.linkedin,social:!site.contacts.instagram||!site.contacts.facebook,email:!site.contacts.email}):({apiRequests:0} as PublicProfiles);
     const contacts={...site.contacts,...publicProfiles,email:site.contacts.email||publicProfiles.email,linkedin:site.contacts.linkedin||publicProfiles.linkedin,instagram:site.contacts.instagram||publicProfiles.instagram,facebook:site.contacts.facebook||publicProfiles.facebook};
-    return NextResponse.json({...site,contacts,recommendations:buildRecommendations(category||"",{website,capacityScore,...contacts},site.audit)});
+    const contactSources={phone:site.contacts.phone?"Sitio oficial":undefined,email:site.contacts.email?"Sitio oficial":publicProfiles.email?"Búsqueda web":undefined,whatsapp:site.contacts.whatsapp?"Sitio oficial":undefined,linkedin:site.contacts.linkedin?"Sitio oficial":publicProfiles.linkedin?"Búsqueda web":undefined,instagram:site.contacts.instagram?"Sitio oficial":publicProfiles.instagram?"Búsqueda web":undefined,facebook:site.contacts.facebook?"Sitio oficial":publicProfiles.facebook?"Búsqueda web":undefined};
+    return NextResponse.json({...site,contacts,contactSources,usage:{google:0,brave:publicProfiles.apiRequests||0},recommendations:buildRecommendations(category||"",{website,capacityScore,...contacts},site.audit)});
   }
   catch{return NextResponse.json({error:"No fue posible analizar este sitio en este momento."},{status:502})}
 }
