@@ -366,7 +366,7 @@ export default function LeadIntelligence() {
       const r = await fetch("/api/analyze", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ website: selected.website }),
+        body: JSON.stringify({ website: selected.website, name: selected.name, city: selected.city }),
       });
       const data: any = await r.json();
       if (!r.ok) throw new Error(data.error || "No fue posible analizar");
