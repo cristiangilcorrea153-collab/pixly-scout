@@ -376,17 +376,25 @@ export default function LeadIntelligence() {
   }
 
   async function downloadPdf() {
+    setNotice("Generando reporte PDF...");
+    try {
     const { jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({unit:"mm",format:"a4"});
-    const logoBlob = await fetch("/pixly-logo.png").then((response) => response.blob());
-    const logoDataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(logoBlob);
-    });
+    const pdf = new jsPDF({unit:"mm",format:"a4",compress:true});
+    let logoDataUrl = "";
+    try {
+      const logoResponse = await fetch("/pixly-logo.png");
+      if (logoResponse.ok) {
+        const logoBlob = await logoResponse.blob();
+        logoDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(logoBlob);
+        });
+      }
+    } catch { /* El reporte puede generarse sin la imagen. */ }
     pdf.setFillColor(8,8,18); pdf.rect(0,0,210,297,"F");
-    pdf.addImage(logoDataUrl,"PNG",16,10,12,12);
+    if (logoDataUrl) pdf.addImage(logoDataUrl,"PNG",16,10,12,12);
     pdf.setTextColor(255,255,255); pdf.setFontSize(12); pdf.text("pixly",31,16);
     pdf.setTextColor(37,217,242); pdf.text("/ scout",42,16);
     pdf.setTextColor(255,255,255); pdf.setFontSize(22); pdf.text("Reporte de oportunidades",16,31);
@@ -398,7 +406,7 @@ export default function LeadIntelligence() {
       pdf.setTextColor(255,43,133); pdf.setFontSize(9); pdf.text(`#${i+1} · ${p.score}/100`,16,y);
       pdf.setTextColor(255,255,255); pdf.setFontSize(13); pdf.text(p.name,16,y+6,{maxWidth:175});
       pdf.setTextColor(170,176,196); pdf.setFontSize(9); pdf.text(`${p.category} · ${p.city} · ${p.rating} estrellas · ${p.reviews} reseñas`,16,y+12,{maxWidth:175});
-      pdf.setTextColor(220,224,236); pdf.text(pdf.splitTextToSize(p.reason,175),16,y+18);
+      pdf.setTextColor(220,224,236); pdf.text(pdf.splitTextToSize(p.reason || "Sin observaciones adicionales.",175),16,y+18);
       const contactLine = `Teléfono: ${p.phone || "No encontrado"}   Correo: ${p.email || "No encontrado"}   WhatsApp: ${p.whatsapp || "No encontrado"}`;
       const socialLine = `Web: ${p.website || "No encontrado"}   LinkedIn: ${p.linkedin || "No encontrado"}   Instagram: ${p.instagram || "No encontrado"}   Facebook: ${p.facebook || "No encontrado"}`;
       pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(contactLine,175),16,y+31);
@@ -412,7 +420,21 @@ export default function LeadIntelligence() {
       }
       y+=p.alojaServices?.length?86:77;
     });
-    pdf.save(`pixly-scout-${new Date().toISOString().slice(0,10)}.pdf`);
+    const filename = `pixly-scout-${new Date().toISOString().slice(0,10)}.pdf`;
+    const blob = pdf.output("blob");
+    const downloadUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = downloadUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 10000);
+    setNotice("Reporte PDF descargado correctamente.");
+    } catch (error) {
+      console.error("No fue posible generar el PDF", error);
+      setNotice("No fue posible generar el PDF. Intenta nuevamente o reduce la cantidad de resultados.");
+    }
   }
   function open(p: Prospect) {
     setSelected(p);
