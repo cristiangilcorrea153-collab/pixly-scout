@@ -205,6 +205,19 @@ const statuses: Record<string, string> = {
   descartado: "Descartado",
 };
 
+const santiagoCommunes = [
+  "Santiago", "Alhué", "Buin", "Calera de Tango", "Cerrillos", "Cerro Navia",
+  "Colina", "Conchalí", "Curacaví", "El Bosque", "El Monte", "Estación Central",
+  "Huechuraba", "Independencia", "Isla de Maipo", "La Cisterna", "La Florida",
+  "La Granja", "La Pintana", "La Reina", "Lampa", "Las Condes", "Lo Barnechea",
+  "Lo Espejo", "Lo Prado", "Macul", "Maipú", "María Pinto", "Melipilla",
+  "Ñuñoa", "Padre Hurtado", "Paine", "Pedro Aguirre Cerda", "Peñaflor",
+  "Peñalolén", "Pirque", "Providencia", "Pudahuel", "Puente Alto", "Quilicura",
+  "Quinta Normal", "Recoleta", "Renca", "San Bernardo", "San Joaquín",
+  "San José de Maipo", "San Miguel", "San Pedro", "San Ramón", "Talagante",
+  "Tiltil", "Vitacura",
+];
+
 function Score({ value }: { value: number }) {
   return (
     <div className="flex items-center gap-2">
@@ -534,16 +547,21 @@ export default function LeadIntelligence() {
               placeholder="Rubro: clínicas, inmobiliarias..."
             />
           </label>
-          <label className="relative">
-            <MapPin className="absolute left-3 top-3 size-4 text-muted-foreground" />
-            <Input
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              className="h-10 pl-9"
-              aria-label="Ciudad o comuna"
-              placeholder="Ciudad o comuna"
-            />
-          </label>
+          <div className="relative">
+            <MapPin className="pointer-events-none absolute left-3 top-3 z-10 size-4 text-muted-foreground" />
+            <Select value={city} onValueChange={setCity}>
+              <SelectTrigger className="h-10 w-full pl-9" aria-label="Comuna de Santiago">
+                <SelectValue placeholder="Selecciona una comuna" />
+              </SelectTrigger>
+              <SelectContent className="max-h-80">
+                {santiagoCommunes.map((commune) => (
+                  <SelectItem key={commune} value={commune}>
+                    {commune === "Santiago" ? "Santiago (todas las comunas)" : commune}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <Select value={minRating} onValueChange={setMinRating}>
             <SelectTrigger className="h-10 w-full">
               <SelectValue />
