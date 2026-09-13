@@ -26,6 +26,7 @@ import {
   FileText,
   DollarSign,
   BriefcaseBusiness,
+  Eraser,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -272,14 +273,14 @@ export default function LeadIntelligence() {
   const [introVisible, setIntroVisible] = useState(true);
   const [showScout, setShowScout] = useState(false);
   const [introLeaving, setIntroLeaving] = useState(false);
-  const [query, setQuery] = useState("restaurantes");
-  const [city, setCity] = useState("Santiago");
-  const [minRating, setMinRating] = useState("4");
+  const [query, setQuery] = useState("");
+  const [city, setCity] = useState("");
+  const [minRating, setMinRating] = useState("");
   const [loading, setLoading] = useState(false);
-  const [items, setItems] = useState<Prospect[]>(demo);
-  const [selected, setSelected] = useState<Prospect | null>(demo[0]);
+  const [items, setItems] = useState<Prospect[]>([]);
+  const [selected, setSelected] = useState<Prospect | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [source, setSource] = useState("demo");
+  const [source, setSource] = useState("idle");
   const [status, setStatus] = useState("todos");
   const [view, setView] = useState<"table" | "map">("table");
   const [notice, setNotice] = useState("");
@@ -323,6 +324,19 @@ export default function LeadIntelligence() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function clearAll() {
+    setQuery("");
+    setCity("");
+    setMinRating("");
+    setItems([]);
+    setSelected(null);
+    setDetailOpen(false);
+    setSource("idle");
+    setStatus("todos");
+    setView("table");
+    setNotice("");
   }
 
   async function downloadExcel() {
@@ -505,11 +519,13 @@ export default function LeadIntelligence() {
               className={
                 source === "live"
                   ? "border-lime-300/40 text-lime-300"
-                  : "border-amber-300/40 text-amber-300"
+                  : source === "idle"
+                    ? "border-white/20 text-muted-foreground"
+                    : "border-amber-300/40 text-amber-300"
               }
             >
               <span className="mr-1.5 size-1.5 rounded-full bg-current" />
-              {source === "live" ? "Datos en vivo" : "Modo demostración"}
+              {source === "live" ? "Datos en vivo" : source === "idle" ? "Sin búsqueda" : "Modo demostración"}
             </Badge>
             <Button
               size="sm"
@@ -538,7 +554,7 @@ export default function LeadIntelligence() {
             Filtra capacidad comercial, necesidad digital y contactabilidad. Umbral mínimo estimado: $300.000 CLP mensuales.
           </p>
         </div>
-        <div className="grid gap-3 rounded-2xl border bg-card/80 p-3 shadow-2xl shadow-black/20 md:grid-cols-[1.4fr_1fr_150px_auto]">
+        <div className="grid gap-3 rounded-2xl border bg-card/80 p-3 shadow-2xl shadow-black/20 md:grid-cols-[1.4fr_1fr_150px_auto_auto]">
           <label className="relative">
             <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
             <Input
@@ -566,7 +582,7 @@ export default function LeadIntelligence() {
           </div>
           <Select value={minRating} onValueChange={setMinRating}>
             <SelectTrigger className="h-10 w-full">
-              <SelectValue />
+              <SelectValue placeholder="Calificación" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="0">Cualquier nota</SelectItem>
@@ -574,9 +590,12 @@ export default function LeadIntelligence() {
               <SelectItem value="4.5">4,5 o más</SelectItem>
             </SelectContent>
           </Select>
-          <Button onClick={search} disabled={loading} className="h-10 px-6">
+          <Button onClick={search} disabled={loading || !query.trim() || !city} className="h-10 px-6">
             {loading ? <Loader2 className="animate-spin" /> : <Target />}Buscar
             empresas
+          </Button>
+          <Button onClick={clearAll} variant="outline" className="h-10 px-4" aria-label="Limpiar búsqueda y resultados">
+            <Eraser />Limpiar
           </Button>
         </div>
       </section>
