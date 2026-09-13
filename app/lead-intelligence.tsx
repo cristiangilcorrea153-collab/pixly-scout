@@ -301,17 +301,18 @@ export default function LeadIntelligence() {
   async function downloadExcel() {
     const XLSX = await import("xlsx");
     const rows = filtered.map((p) => ({
-      Empresa: p.name, Rubro: p.category, Dirección: p.address, Comuna: p.city,
-      "Oportunidad Pixly": p.score, "Capacidad comercial": p.capacityScore ?? "",
+      Empresa: p.name, Rubro: p.category, Comuna: p.city, "Oportunidad Pixly": p.score,
+      Teléfono: p.phone ?? "", Correo: p.email ?? "", WhatsApp: p.whatsapp ?? "",
+      Web: p.website ?? "", LinkedIn: p.linkedin ?? "",
+      Instagram: p.instagram ?? "", Facebook: p.facebook ?? "", "Google Maps": p.mapsUrl ?? "",
+      Dirección: p.address, "Capacidad comercial": p.capacityScore ?? "",
       "Necesidad digital": p.needScore ?? "", "Contactabilidad": p.contactabilityScore ?? "",
       "Presupuesto estimado": p.estimatedBudget ?? "", "Servicio recomendado": p.recommendedService ?? "",
-      Calificación: p.rating, Reseñas: p.reviews, Teléfono: p.phone ?? "", Correo: p.email ?? "",
-      WhatsApp: p.whatsapp ?? "", Web: p.website ?? "", LinkedIn: p.linkedin ?? "",
-      Instagram: p.instagram ?? "", Facebook: p.facebook ?? "", "Google Maps": p.mapsUrl ?? "",
+      Calificación: p.rating, Reseñas: p.reviews,
       Estado: statuses[p.status] ?? p.status, Motivo: p.reason, Fuente: p.source, Notas: p.notes ?? "",
     }));
     const sheet = XLSX.utils.json_to_sheet(rows);
-    sheet["!cols"] = [{wch:28},{wch:20},{wch:38},{wch:18},{wch:18},{wch:18},{wch:18},{wch:16},{wch:25},{wch:28}];
+    sheet["!cols"] = [{wch:30},{wch:20},{wch:18},{wch:18},{wch:20},{wch:30},{wch:18},{wch:34},{wch:38},{wch:34},{wch:34},{wch:42},{wch:42},{wch:18},{wch:18},{wch:18},{wch:25},{wch:28},{wch:14},{wch:12},{wch:16},{wch:55},{wch:34},{wch:30}];
     const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, "Prospectos");
     XLSX.writeFile(book, `pixly-scout-${new Date().toISOString().slice(0,10)}.xlsx`);
   }
@@ -335,13 +336,17 @@ export default function LeadIntelligence() {
     pdf.setTextColor(255,255,255); pdf.setFontSize(11); pdf.text(`${filtered.length} prospectos calificados · ${filtered.filter(p=>p.score>=80).length} de prioridad alta`,16,52);
     let y=64;
     filtered.slice(0,20).forEach((p,i)=>{
-      if(y>270){pdf.addPage();pdf.setFillColor(8,8,18);pdf.rect(0,0,210,297,"F");y=20;}
+      if(y>245){pdf.addPage();pdf.setFillColor(8,8,18);pdf.rect(0,0,210,297,"F");y=20;}
       pdf.setTextColor(255,43,133); pdf.setFontSize(9); pdf.text(`#${i+1} · ${p.score}/100`,16,y);
       pdf.setTextColor(255,255,255); pdf.setFontSize(13); pdf.text(p.name,16,y+6,{maxWidth:175});
       pdf.setTextColor(170,176,196); pdf.setFontSize(9); pdf.text(`${p.category} · ${p.city} · ${p.rating} estrellas · ${p.reviews} reseñas`,16,y+12,{maxWidth:175});
       pdf.setTextColor(220,224,236); pdf.text(pdf.splitTextToSize(p.reason,175),16,y+18);
-      pdf.setTextColor(199,243,54); pdf.text(p.recommendedService || "Servicio Pixly por definir",16,y+30,{maxWidth:175});
-      y+=42;
+      const contactLine = `Teléfono: ${p.phone || "No encontrado"}   Correo: ${p.email || "No encontrado"}   WhatsApp: ${p.whatsapp || "No encontrado"}`;
+      const socialLine = `Web: ${p.website || "No encontrado"}   LinkedIn: ${p.linkedin || "No encontrado"}   Instagram: ${p.instagram || "No encontrado"}   Facebook: ${p.facebook || "No encontrado"}`;
+      pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(contactLine,175),16,y+31);
+      pdf.setTextColor(170,176,196); pdf.text(pdf.splitTextToSize(socialLine,175),16,y+39);
+      pdf.setTextColor(199,243,54); pdf.text(p.recommendedService || "Servicio Pixly por definir",16,y+52,{maxWidth:175});
+      y+=64;
     });
     pdf.save(`pixly-scout-${new Date().toISOString().slice(0,10)}.pdf`);
   }
