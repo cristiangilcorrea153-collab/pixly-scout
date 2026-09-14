@@ -299,6 +299,9 @@ function contactSource(p: Prospect, label: string) {
 }
 
 export default function LeadIntelligence() {
+  useEffect(() => {
+    window.history.replaceState(null, "", "/");
+  }, []);
   const [introVisible, setIntroVisible] = useState(true);
   const [showScout, setShowScout] = useState(false);
   const [introLeaving, setIntroLeaving] = useState(false);
