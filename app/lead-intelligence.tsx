@@ -575,7 +575,7 @@ export default function LeadIntelligence() {
         if (!cleanValues.length) return;
         writeText(label, { color, size: 9, bold: true, gapBefore: 1, gapAfter: 1 });
         cleanValues.forEach((value) => {
-          writeText(\`• \${value}\`, { size: 8.5, indent: 2, gapAfter: 1.2 });
+          writeText(`• ${value}`, { size: 8.5, indent: 2, gapAfter: 1.2 });
         });
       };
 
@@ -594,12 +594,12 @@ export default function LeadIntelligence() {
         bold: true,
         gapAfter: 2,
       });
-      writeText(\`\${query || "Búsqueda"} · \${commune || city || "Ubicación no especificada"} · \${new Date().toLocaleDateString("es-CL")}\`, {
+      writeText(`${query || "Búsqueda"} · ${commune || city || "Ubicación no especificada"} · ${new Date().toLocaleDateString("es-CL")}`, {
         color: [170, 176, 196],
         size: 10,
         gapAfter: 4,
       });
-      writeText(\`\${exportRows.length} prospectos seleccionados · \${exportRows.filter((p) => p.score >= 80).length} de prioridad alta\`, {
+      writeText(`${exportRows.length} prospectos seleccionados · ${exportRows.filter((p) => p.score >= 80).length} de prioridad alta`, {
         color: [255, 255, 255],
         size: 11,
         bold: true,
@@ -614,7 +614,7 @@ export default function LeadIntelligence() {
           y += 6;
         }
 
-        writeText(\`#\${i + 1} · \${p.score}/100\`, {
+        writeText(`#${i + 1} · ${p.score}/100`, {
           color: [255, 43, 133],
           size: 9,
           bold: true,
@@ -626,7 +626,7 @@ export default function LeadIntelligence() {
           bold: true,
           gapAfter: 1,
         });
-        writeText(\`\${p.category} · \${p.city} · \${p.rating} estrellas · \${p.reviews} reseñas\`, {
+        writeText(`${p.category} · ${p.city} · ${p.rating} estrellas · ${p.reviews} reseñas`, {
           color: [170, 176, 196],
           size: 9,
           gapAfter: 3,
@@ -634,13 +634,13 @@ export default function LeadIntelligence() {
 
         writeSection("Oportunidad detectada", [p.reason || "Sin observaciones adicionales."], [255, 255, 255]);
         writeSection("Datos de contacto", [
-          \`Teléfono: \${p.phone || "No encontrado"}\`,
-          \`Correo: \${p.email || "No encontrado"}\`,
-          \`WhatsApp: \${p.whatsapp || "No encontrado"}\`,
-          \`Sitio web: \${p.website || "No encontrado"}\`,
-          \`LinkedIn: \${p.linkedin || "No encontrado"}\`,
-          \`Instagram: \${p.instagram || "No encontrado"}\`,
-          \`Facebook: \${p.facebook || "No encontrado"}\`,
+          `Teléfono: ${p.phone || "No encontrado"}`,
+          `Correo: ${p.email || "No encontrado"}`,
+          `WhatsApp: ${p.whatsapp || "No encontrado"}`,
+          `Sitio web: ${p.website || "No encontrado"}`,
+          `LinkedIn: ${p.linkedin || "No encontrado"}`,
+          `Instagram: ${p.instagram || "No encontrado"}`,
+          `Facebook: ${p.facebook || "No encontrado"}`,
         ], [37, 217, 242]);
 
         writeSection("Problemas estéticos y de marca", p.aestheticProblems, [255, 255, 255]);
@@ -668,10 +668,10 @@ export default function LeadIntelligence() {
         pdf.setFont("helvetica", "normal");
         pdf.setFontSize(7);
         pdf.setTextColor(110, 116, 140);
-        pdf.text(\`Pixly Scout · Página \${page} de \${totalPages}\`, pageWidth - marginX, pageHeight - 7, { align: "right" });
+        pdf.text(`Pixly Scout · Página ${page} de ${totalPages}`, pageWidth - marginX, pageHeight - 7, { align: "right" });
       }
 
-      const filename = \`pixly-scout-\${new Date().toISOString().slice(0, 10)}.pdf\`;
+      const filename = `pixly-scout-${new Date().toISOString().slice(0, 10)}.pdf`;
       const blob = pdf.output("blob");
       const downloadUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
