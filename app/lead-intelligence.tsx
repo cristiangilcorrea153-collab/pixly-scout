@@ -301,6 +301,9 @@ function contactSource(p: Prospect, label: string) {
 export default function LeadIntelligence() {
   useEffect(() => {
     window.history.replaceState(null, "", "/");
+    const closeSession = () => navigator.sendBeacon("/api/auth/logout");
+    window.addEventListener("pagehide", closeSession);
+    return () => window.removeEventListener("pagehide", closeSession);
   }, []);
   const [introVisible, setIntroVisible] = useState(true);
   const [showScout, setShowScout] = useState(false);
