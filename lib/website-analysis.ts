@@ -13,6 +13,19 @@ export type WebsiteAnalysis = {
     hasDescription: boolean;
     hasViewport: boolean;
     hasForm: boolean;
+    hasH1: boolean;
+    hasNavigation: boolean;
+    hasCta: boolean;
+    hasAltCoverage: boolean;
+    hasSocialLinks: boolean;
+    hasOpenGraph: boolean;
+    hasStructuredData: boolean;
+    aestheticProblems: string[];
+    navigationProblems: string[];
+    mobileProblems: string[];
+    conversionProblems: string[];
+    seoProblems: string[];
+    socialProblems: string[];
     summary: string;
   };
 };
@@ -30,6 +43,13 @@ export type BusinessRecommendations = {
   intelligenceServices: string[];
   pixlyServices: string[];
   alojaServices: string[];
+  performanceServices: string[];
+  aestheticProblems: string[];
+  navigationProblems: string[];
+  mobileProblems: string[];
+  conversionProblems: string[];
+  seoProblems: string[];
+  socialProblems: string[];
 };
 
 export function buildRecommendations(
@@ -38,41 +58,37 @@ export function buildRecommendations(
   audit?: WebsiteAnalysis["audit"],
 ): BusinessRecommendations {
   const problems: string[] = [];
-  const intelligenceServices = new Set<string>();
   const pixlyServices = new Set<string>();
+  const performanceServices = new Set<string>();
+  const intelligenceServices = new Set<string>();
   const alojaServices = new Set<string>();
   const hotel = /hotel|hostal|resort|alojamiento|apart\s?hotel|cabañ/i.test(category);
+  const aestheticProblems = [...(audit?.aestheticProblems || [])];
+  const navigationProblems = [...(audit?.navigationProblems || [])];
+  const mobileProblems = [...(audit?.mobileProblems || [])];
+  const conversionProblems = [...(audit?.conversionProblems || [])];
+  const seoProblems = [...(audit?.seoProblems || [])];
+  const socialProblems = [...(audit?.socialProblems || [])];
 
   if (!prospect.website) {
     problems.push("No se detectó un sitio web propio para captar búsquedas, consultas o reservas.");
+    aestheticProblems.push("No existe una experiencia visual propia verificable.");
+    conversionProblems.push("La empresa depende de plataformas externas para generar contactos.");
     pixlyServices.add("Diseño y desarrollo de sitio web orientado a conversión");
+    pixlyServices.add("Identidad visual digital y experiencia de marca");
     intelligenceServices.add("Pixly Signals AI — competencia, tendencias de búsqueda y señales de mercado");
-    intelligenceServices.add("Pixly Audience AI — recorridos, puntos de abandono y oportunidades de remarketing");
     if (hotel) { alojaServices.add("Producto"); alojaServices.add("Presencia"); }
   }
-  if (audit && !audit.hasTitle) {
-    problems.push("El sitio no presenta un título SEO adecuado.");
-    pixlyServices.add("SEO técnico y optimización de contenidos");
-    intelligenceServices.add("Pixly Signals AI — competencia, tendencias de búsqueda y señales de mercado");
-    if (hotel) alojaServices.add("Captación");
-  }
-  if (audit && !audit.hasDescription) {
-    problems.push("Falta una descripción SEO clara para atraer clics desde buscadores.");
-    pixlyServices.add("Estrategia SEO y redacción de metadatos");
-    intelligenceServices.add("Pixly Content AI — rendimiento creativo, comparación de mensajes e hipótesis A/B");
-    if (hotel) alojaServices.add("Captación");
-  }
-  if (audit && !audit.hasViewport) {
-    problems.push("La experiencia móvil no está correctamente configurada.");
-    pixlyServices.add("Optimización web y experiencia móvil");
-    intelligenceServices.add("Pixly Audience AI — segmentación, recorridos y puntos de abandono");
-    if (hotel) alojaServices.add("Producto");
-  }
-  if (audit && !audit.hasForm) {
-    problems.push("No se detectó un formulario que convierta visitas en oportunidades.");
-    pixlyServices.add("Optimización de conversión y formularios de contacto");
-    intelligenceServices.add("Pixly Audience AI — segmentación, recorridos y oportunidades de remarketing");
-    if (hotel) alojaServices.add("Conversión");
+  if (audit) {
+    if (!audit.hasTitle || !audit.hasDescription) {
+      pixlyServices.add("SEO técnico, arquitectura de contenidos y metadatos");
+      intelligenceServices.add("Pixly Signals AI — competencia y oportunidades de búsqueda");
+    }
+    if (!audit.hasViewport || mobileProblems.length) pixlyServices.add("Diseño responsive y optimización de experiencia móvil");
+    if (!audit.hasNavigation || navigationProblems.length) pixlyServices.add("Rediseño UX, arquitectura de información y navegación");
+    if (!audit.hasCta || !audit.hasForm || conversionProblems.length) pixlyServices.add("CRO, llamados a la acción y formularios de captación");
+    if (aestheticProblems.length) pixlyServices.add("Rediseño visual premium y sistema de diseño");
+    problems.push(...aestheticProblems, ...navigationProblems, ...mobileProblems, ...conversionProblems, ...seoProblems, ...socialProblems);
   }
   if (!prospect.email) {
     problems.push("No se encontró un correo comercial público.");
@@ -83,32 +99,49 @@ export function buildRecommendations(
     pixlyServices.add("Integración de WhatsApp y automatización comercial");
     if (hotel) alojaServices.add("Conversión");
   }
-  if (!prospect.instagram && !prospect.facebook && !prospect.linkedin) {
+
+  const networks = [prospect.instagram && "Instagram", prospect.facebook && "Facebook", prospect.linkedin && "LinkedIn"].filter(Boolean);
+  if (!networks.length) {
+    socialProblems.push("No se encontraron perfiles sociales corporativos verificables.");
     problems.push("No se encontraron perfiles sociales corporativos verificables.");
-    pixlyServices.add("Estrategia y gestión de presencia en redes sociales");
-    intelligenceServices.add("Pixly Marketing AI — rendimiento multicanal y recomendaciones sobre campañas");
-    intelligenceServices.add("Pixly Content AI — rendimiento creativo, fatiga publicitaria e hipótesis A/B");
-    if (hotel) { alojaServices.add("Presencia"); alojaServices.add("Red de Embajadores Aloja"); }
+    performanceServices.add("Configuración y optimización de presencia en Meta y LinkedIn");
+  } else {
+    if (!prospect.instagram) socialProblems.push("Instagram no encontrado o no enlazado desde los canales oficiales.");
+    if (!prospect.facebook) socialProblems.push("Facebook no encontrado o no enlazado desde los canales oficiales.");
+    if (!prospect.linkedin) socialProblems.push("LinkedIn corporativo no encontrado; conviene validar si el canal es relevante para el negocio.");
+    performanceServices.add("Auditoría y coherencia de perfiles sociales");
+    performanceServices.add("Estrategia de contenidos y calendario multicanal");
   }
-  if (!problems.length) {
-    problems.push("La base digital está presente; falta validar diferenciación, captación y rendimiento comercial.");
-    pixlyServices.add("Auditoría digital, estrategia de crecimiento y optimización de conversión");
+  if (socialProblems.length) {
+    performanceServices.add("Optimización de campañas en Meta Ads, Google Ads y LinkedIn Ads");
+    performanceServices.add("Creatividades, segmentación, remarketing y medición de conversiones");
     intelligenceServices.add("Pixly Marketing AI — rendimiento multicanal, CPA, CPL, ROAS y conversiones");
-    intelligenceServices.add("Pixly Signals AI — competencia, tendencias de búsqueda y señales de mercado");
-    if (hotel) { alojaServices.add("Estrategia"); alojaServices.add("Medición"); }
+    intelligenceServices.add("Pixly Content AI — rendimiento creativo, fatiga e hipótesis A/B");
   }
+
+  if (!problems.length) problems.push("La base digital está presente; conviene validar diferenciación, captación y rendimiento comercial.");
+  if (!pixlyServices.size) pixlyServices.add("Auditoría digital, estrategia web y optimización de conversión");
+  if (!performanceServices.size) performanceServices.add("Diagnóstico de campañas, redes y oportunidades de crecimiento");
+  if (!intelligenceServices.size) intelligenceServices.add("Pixly Marketing AI — diagnóstico y priorización basada en datos");
+  if ((prospect.capacityScore || 0) >= 75) intelligenceServices.add("Pixly Budget AI — presupuesto, retorno y escenarios de inversión");
   if (hotel) {
-    alojaServices.add("Estrategia");
-    alojaServices.add("Medición");
-    alojaServices.add("Transferencia");
+    alojaServices.add("Estrategia"); alojaServices.add("Presencia"); alojaServices.add("Captación");
+    alojaServices.add("Conversión"); alojaServices.add("Medición");
   }
-  if ((prospect.capacityScore || 0) >= 75) {
-    intelligenceServices.add("Pixly Budget AI — presupuesto, retorno y escenarios de inversión");
-  }
-  if (!intelligenceServices.size) {
-    intelligenceServices.add("Pixly Marketing AI — rendimiento multicanal, CPA, CPL, ROAS y conversiones");
-  }
-  return { problems, intelligenceServices: [...intelligenceServices], pixlyServices: [...pixlyServices], alojaServices: [...alojaServices] };
+
+  return {
+    problems: [...new Set(problems)],
+    pixlyServices: [...pixlyServices],
+    performanceServices: [...performanceServices],
+    intelligenceServices: [...intelligenceServices],
+    alojaServices: [...alojaServices],
+    aestheticProblems: [...new Set(aestheticProblems)],
+    navigationProblems: [...new Set(navigationProblems)],
+    mobileProblems: [...new Set(mobileProblems)],
+    conversionProblems: [...new Set(conversionProblems)],
+    seoProblems: [...new Set(seoProblems)],
+    socialProblems: [...new Set(socialProblems)],
+  };
 }
 
 function companyTokens(name: string) {
@@ -231,35 +264,62 @@ export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
   const hasDescription = /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{20,}/i.test(home) || /<meta[^>]+content=["'][^"']{20,}["'][^>]+name=["']description["']/i.test(home);
   const hasViewport = /name=["']viewport["']/i.test(home);
   const hasForm = /<form\b/i.test(html);
-  const missing = [!hasTitle && "título SEO", !hasDescription && "descripción", !hasViewport && "configuración móvil", !hasForm && "formulario de contacto"].filter(Boolean);
+  const hasH1 = /<h1\b[^>]*>[^<]{3,}/i.test(home);
+  const hasNavigation = /<nav\b/i.test(home) || /role=["']navigation["']/i.test(home);
+  const hasCta = /cotiz|contact|reserv|agenda|compr|solicita|hablemos|whatsapp/i.test(home);
+  const images = [...home.matchAll(/<img\b[^>]*>/gi)].map((match) => match[0]);
+  const hasAltCoverage = !images.length || images.filter((img) => /alt=["'][^"']+["']/i.test(img)).length / images.length >= .7;
+  const hasSocialLinks = links.some((href) => /instagram\.com|facebook\.com|linkedin\.com|tiktok\.com|youtube\.com/i.test(href));
+  const hasOpenGraph = /property=["']og:(title|description|image)["']/i.test(home);
+  const hasStructuredData = /application\/ld\+json/i.test(home);
+
+  const aestheticProblems = [
+    !hasH1 && "No se detectó una jerarquía visual clara mediante un encabezado principal.",
+    !hasAltCoverage && "Varias imágenes no presentan texto alternativo, lo que afecta accesibilidad y comprensión.",
+    !hasOpenGraph && "La marca puede mostrarse de forma poco cuidada al compartir el sitio en redes sociales.",
+  ].filter(Boolean) as string[];
+  const navigationProblems = [
+    !hasNavigation && "No se detectó una estructura de navegación semántica y claramente identificable.",
+    homeLinks.filter((href) => { try { return new URL(href).hostname === url.hostname; } catch { return false; } }).length < 3 && "El sitio presenta pocas rutas internas visibles para explorar servicios o contenidos.",
+  ].filter(Boolean) as string[];
+  const mobileProblems = [!hasViewport && "El sitio no declara una configuración móvil responsive."].filter(Boolean) as string[];
+  const conversionProblems = [
+    !hasCta && "No se detectó un llamado a la acción comercial claro.",
+    !hasForm && "No se detectó un formulario para convertir visitas en oportunidades.",
+    !whatsapp && "No se encontró un acceso directo a WhatsApp desde el sitio.",
+  ].filter(Boolean) as string[];
+  const seoProblems = [
+    !hasTitle && "El sitio no presenta un título SEO adecuado.",
+    !hasDescription && "Falta una descripción SEO clara para atraer clics desde buscadores.",
+    !hasH1 && "No se detectó un H1 que comunique el servicio principal.",
+    !hasStructuredData && "No se detectaron datos estructurados para ayudar a los buscadores a interpretar el negocio.",
+  ].filter(Boolean) as string[];
+  const socialProblems = [
+    !hasSocialLinks && "El sitio no enlaza perfiles sociales corporativos.",
+    !hasOpenGraph && "No se detectó configuración Open Graph para compartir contenidos correctamente.",
+  ].filter(Boolean) as string[];
+
   const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0];
   let whatsappNumber: string | undefined;
   if (whatsapp) {
     try {
       const whatsappUrl = new URL(whatsapp);
-      const candidate = whatsappUrl.hostname.includes("wa.me")
-        ? whatsappUrl.pathname.replace(/\D/g, "")
-        : (whatsappUrl.searchParams.get("phone") || "").replace(/\D/g, "");
+      const candidate = whatsappUrl.hostname.includes("wa.me") ? whatsappUrl.pathname.replace(/\D/g, "") : (whatsappUrl.searchParams.get("phone") || "").replace(/\D/g, "");
       if (/^56\d{9}$/.test(candidate)) whatsappNumber = candidate;
-    } catch { /* Se omiten enlaces que no contienen un número chileno válido. */ }
+    } catch { /* Enlace sin número chileno válido. */ }
   }
-
+  const allProblems = [...aestheticProblems, ...navigationProblems, ...mobileProblems, ...conversionProblems, ...seoProblems, ...socialProblems];
   return {
     contacts: {
-      email: emails[0],
-      phone,
-      whatsapp: whatsappNumber,
-      linkedin: social("linkedin.com"),
-      instagram: social("instagram.com"),
-      facebook: social("facebook.com"),
+      email: emails[0], phone, whatsapp: whatsappNumber,
+      linkedin: social("linkedin.com"), instagram: social("instagram.com"), facebook: social("facebook.com"),
       contactConfidence: emails[0] || phone || whatsapp ? "alta" : "media",
     },
     audit: {
-      hasTitle,
-      hasDescription,
-      hasViewport,
-      hasForm,
-      summary: missing.length ? `Se detectaron oportunidades en ${missing.join(", ")}.` : "La base técnica está presente; conviene revisar propuesta, diseño y conversión.",
+      hasTitle, hasDescription, hasViewport, hasForm, hasH1, hasNavigation, hasCta,
+      hasAltCoverage, hasSocialLinks, hasOpenGraph, hasStructuredData,
+      aestheticProblems, navigationProblems, mobileProblems, conversionProblems, seoProblems, socialProblems,
+      summary: allProblems.length ? `Se detectaron ${allProblems.length} oportunidades verificables en el sitio.` : "La base técnica está presente; conviene realizar una revisión visual y comercial manual.",
     },
   };
 }
