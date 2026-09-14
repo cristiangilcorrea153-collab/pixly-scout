@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeWebsite, buildRecommendations, definitiveScores } from "@/lib/website-analysis";
 import { isAuthenticated } from "@/lib/auth";
-import { getCache, setCache } from "@/lib/scout-store";
 
 const demoCompanies = [
   ["ClimaSur Servicios","Climatización",92,4.8,87,"Providencia","+56 2 2345 6789","contacto@climasur.cl"],
@@ -21,18 +20,19 @@ export async function GET(request:NextRequest){
   const key=process.env.GOOGLE_PLACES_API_KEY;
   if(!key)return NextResponse.json({mode:"demo",prospects:demo(q,city),notice:"Configura Google Places para activar resultados reales."});
 
-  const cacheKey=`search-v2-${encodeURIComponent(`${q}|${city}|${pageToken}`.toLowerCase())}`;
-  const cached=await getCache<any>(cacheKey).catch(()=>null);
-  if(cached)return NextResponse.json({...cached,cached:true,usage:{google:0,brave:0},notice:`Resultados reutilizados desde caché. ${cached.notice||""}`});
-
-  const body:any={pageSize:20,languageCode:"es",regionCode:"CL"};
-  if(pageToken)body.pageToken=pageToken;else body.textQuery=`${q} en ${city}`;
+  const body:any={textQuery:`${q} en ${city}`,pageSize:20,languageCode:"es",regionCode:"CL"};
+  if(pageToken)body.pageToken=pageToken;
   const response=await fetch("https://places.googleapis.com/v1/places:searchText",{
     method:"POST",
     headers:{"content-type":"application/json","X-Goog-Api-Key":key,"X-Goog-FieldMask":"places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.businessStatus,nextPageToken"},
     body:JSON.stringify(body),
   });
-  if(!response.ok)return NextResponse.json({error:"Google Places no respondió correctamente."},{status:502});
+  if(!response.ok){
+    const detail=await response.json().catch(()=>null) as any;
+    const expired=pageToken&&response.status===400;
+    console.error("Google Places Text Search",response.status,detail?.error?.status,detail?.error?.message);
+    return NextResponse.json({error:expired?"La página de resultados venció. Presiona Buscar nuevamente y luego Cargar 20 más.":"Google Places no respondió correctamente. Intenta nuevamente en unos segundos."},{status:502});
+  }
   const data=await response.json() as any;
   const baseProspects=(data.places||[]).map((p:any)=>{
     const hasWeb=!!p.websiteUri; const reviews=p.userRatingCount||0; const rating=p.rating||0; const price=String(p.priceLevel||"");
@@ -62,6 +62,5 @@ export async function GET(request:NextRequest){
   }
   prospects.sort((a:any,b:any)=>b.score-a.score);
   const result={mode:"live",prospects,nextPageToken:data.nextPageToken||null,usage:{google:1,brave:0},notice:`Se encontraron ${prospects.length} empresas y se auditaron ${audited} sitios. No se consumieron consultas Brave; selecciona solo los prospectos que quieras enriquecer.`};
-  await setCache(cacheKey,result).catch(()=>{});
   return NextResponse.json(result);
 }
