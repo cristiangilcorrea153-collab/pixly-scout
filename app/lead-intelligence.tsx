@@ -404,10 +404,10 @@ export default function LeadIntelligence() {
       const data: any = await r.json();
       if (!r.ok) throw new Error(data.error || "No fue posible cargar más empresas.");
       setItems((current) => {
-        const merged = [...current, ...(data.prospects || [])];
-        return [...new Map(merged.map((item) => [item.placeId, item])).values()].sort((a,b)=>b.score-a.score);
+        const merged = [...new Map([...current, ...(data.prospects || [])].map((item) => [item.placeId, item])).values()].sort((a,b)=>b.score-a.score);
+        setNextPageToken(merged.length >= 100 ? null : (data.nextPageToken || null));
+        return merged.slice(0,100);
       });
-      setNextPageToken(data.nextPageToken || null);
       setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));
       setNotice(data.notice || "Se agregaron más empresas.");
     } catch (error: any) {
@@ -549,7 +549,6 @@ export default function LeadIntelligence() {
     setItems((v) => v.map((x) => (x.placeId === next.placeId ? next : x)));
   }
   async function analyzeOne(prospect: Prospect, signal?: AbortSignal) {
-    if (!prospect.website) return prospect;
     const r = await fetch("/api/analyze", {
       method: "POST", signal,
       headers: { "content-type": "application/json" },
@@ -557,15 +556,17 @@ export default function LeadIntelligence() {
     });
     const data: any = await r.json();
     if (!r.ok) throw new Error(data.error || "No fue posible analizar");
-    const needScore = Math.min(95, 45 + (data.audit.hasTitle ? 0 : 12) + (data.audit.hasDescription ? 0 : 12) + (data.audit.hasViewport ? 0 : 12) + (data.audit.hasForm ? 0 : 12));
+    const needScore = data.audit
+      ? Math.min(95, 45 + (data.audit.hasTitle ? 0 : 12) + (data.audit.hasDescription ? 0 : 12) + (data.audit.hasViewport ? 0 : 12) + (data.audit.hasForm ? 0 : 12))
+      : prospect.website ? (prospect.needScore ?? 65) : 90;
     const mergedContacts = { ...prospect, ...data.contacts, contactSources: {...prospect.contactSources,...data.contactSources}, phone: data.contacts?.phone || prospect.phone };
     const contactabilityScore = Math.min(100, (mergedContacts.phone ? 35 : 0) + (mergedContacts.email ? 25 : 0) + (mergedContacts.whatsapp ? 20 : 0) + (mergedContacts.website ? 10 : 0) + (mergedContacts.linkedin || mergedContacts.instagram || mergedContacts.facebook ? 5 : 0) + (mergedContacts.mapsUrl ? 5 : 0));
     setUsage((current)=>({google:current.google,brave:current.brave+(data.usage?.brave||0)}));
     return { ...mergedContacts, ...data.recommendations, needScore, contactabilityScore, score: Math.round((prospect.capacityScore ?? 65) * .4 + needScore * .4 + contactabilityScore * .2), reason: data.recommendations?.problems?.join(" ") || `${prospect.reason} Auditoría: ${data.audit.summary}` } as Prospect;
   }
   async function analyze() {
-    if (!selected?.website) {
-      setNotice("Esta empresa no tiene sitio web para analizar.");
+    if (!selected) {
+      setNotice("Selecciona una empresa para analizar.");
       return;
     }
     setAnalyzing(true);
@@ -574,7 +575,7 @@ export default function LeadIntelligence() {
       const next = await analyzeOne(selected);
       setSelected(next);
       setItems((v) => v.map((x) => (x.placeId === next.placeId ? next : x)));
-      setNotice("Sitio analizado y contactos actualizados.");
+      setNotice("Empresa analizada y datos actualizados.");
     } catch (e: any) {
       setNotice(e.message);
     } finally {
@@ -604,8 +605,8 @@ export default function LeadIntelligence() {
     setItems((current)=>current.filter((item)=>item.placeId!==selected.placeId)); setDetailOpen(false); setSelected(null); setNotice("Prospecto eliminado de la base.");
   }
   async function runBatch(ids:Set<string>) {
-    const targets=items.filter((item)=>ids.has(item.placeId)&&item.website);
-    if(!targets.length){setNotice("Selecciona empresas que tengan sitio web.");return;}
+    const targets=items.filter((item)=>ids.has(item.placeId));
+    if(!targets.length){setNotice("Selecciona al menos una empresa.");return;}
     const controller=new AbortController(); batchController.current=controller; setAnalyzing(true); setBatchProgress({current:0,total:targets.length});
     let completed=0; let failures=0; const nextFailed=new Set<string>();
     for(const prospect of targets){
