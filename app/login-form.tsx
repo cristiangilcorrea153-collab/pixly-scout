@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LockKeyhole, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,10 +9,13 @@ export default function LoginForm({ configured }: { configured: boolean }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
+  }, []);
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setLoading(true); setError("");
     const response = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) });
-    if (response.ok) window.location.reload();
+    if (response.ok) window.location.replace("/?access=granted");
     else { setError(response.status === 503 ? "Falta configurar el acceso privado en Netlify." : "Contraseña incorrecta."); setLoading(false); }
   }
   return <main className="grid min-h-screen place-items-center px-4 text-foreground">
