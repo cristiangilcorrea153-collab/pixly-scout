@@ -260,43 +260,79 @@ export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
   const social = (domain: string) => links.find((href) => href.toLowerCase().includes(domain));
   const tel = links.find((href) => href.toLowerCase().startsWith("tel:"));
   const whatsapp = links.find((href) => /wa\.me|api\.whatsapp\.com|whatsapp\.com\/send/i.test(href));
-  const hasTitle = /<title[^>]*>[^<]{3,}<\/title>/i.test(home);
-  const hasDescription = /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{20,}/i.test(home) || /<meta[^>]+content=["'][^"']{20,}["'][^>]+name=["']description["']/i.test(home);
+  const titleText = home.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim() || "";
+  const descriptionText = home.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)/i)?.[1]?.trim()
+    || home.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i)?.[1]?.trim() || "";
+  const hasTitle = titleText.length >= 3;
+  const hasDescription = descriptionText.length >= 20;
   const hasViewport = /name=["']viewport["']/i.test(home);
   const hasForm = /<form\b/i.test(html);
-  const hasH1 = /<h1\b[^>]*>[^<]{3,}/i.test(home);
+  const h1Count = (home.match(/<h1\b/gi) || []).length;
+  const h2Count = (home.match(/<h2\b/gi) || []).length;
+  const hasH1 = h1Count > 0;
   const hasNavigation = /<nav\b/i.test(home) || /role=["']navigation["']/i.test(home);
-  const hasCta = /cotiz|contact|reserv|agenda|compr|solicita|hablemos|whatsapp/i.test(home);
+  const hasCta = /cotiz|contact|reserv|agenda|compr|solicita|hablemos|whatsapp|conversemos|llámanos|escríbenos/i.test(home);
   const images = [...home.matchAll(/<img\b[^>]*>/gi)].map((match) => match[0]);
   const hasAltCoverage = !images.length || images.filter((img) => /alt=["'][^"']+["']/i.test(img)).length / images.length >= .7;
-  const hasSocialLinks = links.some((href) => /instagram\.com|facebook\.com|linkedin\.com|tiktok\.com|youtube\.com/i.test(href));
+  const socialLinks = links.filter((href) => /instagram\.com|facebook\.com|linkedin\.com|tiktok\.com|youtube\.com/i.test(href));
+  const hasSocialLinks = socialLinks.length > 0;
   const hasOpenGraph = /property=["']og:(title|description|image)["']/i.test(home);
   const hasStructuredData = /application\/ld\+json/i.test(home);
+  const hasCanonical = /rel=["']canonical["']/i.test(home);
+  const hasLanguage = /<html[^>]+lang=["'][a-z]{2}/i.test(home);
+  const hasFavicon = /rel=["'][^"']*(?:icon|shortcut icon)[^"']*["']/i.test(home);
+  const isNoIndex = /name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(home);
+  const internalLinks = homeLinks.filter((href) => { try { return new URL(href).hostname === url.hostname; } catch { return false; } });
+  const hasInteraction = /<button\b|details\b|accordion|carousel|swiper|slider|<video\b|<canvas\b|animation-name|@keyframes/i.test(home);
+  const emptyLinks = (home.match(/<a\b[^>]*>\s*(?:<[^>]+>\s*)*<\/a>/gi) || []).length;
+  const hasFormLabels = !hasForm || /<label\b|aria-label=|aria-labelledby=/i.test(html);
+  const insecureLinks = links.filter((href) => href.startsWith("http://")).length;
 
   const aestheticProblems = [
-    !hasH1 && "No se detectó una jerarquía visual clara mediante un encabezado principal.",
-    !hasAltCoverage && "Varias imágenes no presentan texto alternativo, lo que afecta accesibilidad y comprensión.",
-    !hasOpenGraph && "La marca puede mostrarse de forma poco cuidada al compartir el sitio en redes sociales.",
+    !hasH1 && "La portada no comunica con claridad una idea principal que guíe al visitante.",
+    h1Count > 1 && "La portada presenta más de un mensaje principal y puede generar una lectura confusa.",
+    h2Count === 0 && "No se observa una división clara de los contenidos principales de la página.",
+    !hasAltCoverage && "Varias imágenes no tienen una descripción útil para personas que utilizan lectores de pantalla.",
+    !hasFavicon && "El sitio no muestra un ícono de marca claramente configurado en la pestaña del navegador.",
+    !hasOpenGraph && "Al compartir el sitio en redes, la marca podría mostrarse sin una imagen o presentación cuidada.",
+    !hasInteraction && "No se detectaron elementos interactivos que ayuden a explicar servicios, mostrar trabajos o mantener el interés.",
   ].filter(Boolean) as string[];
   const navigationProblems = [
-    !hasNavigation && "No se detectó una estructura de navegación semántica y claramente identificable.",
-    homeLinks.filter((href) => { try { return new URL(href).hostname === url.hostname; } catch { return false; } }).length < 3 && "El sitio presenta pocas rutas internas visibles para explorar servicios o contenidos.",
+    !hasNavigation && "No se distingue claramente un menú principal para recorrer el sitio.",
+    internalLinks.length < 3 && "Hay pocas rutas visibles para conocer servicios, proyectos, información de confianza o contacto.",
+    emptyLinks > 0 && "Se encontraron enlaces sin un texto claro, lo que puede dificultar saber hacia dónde llevan.",
+    insecureLinks > 0 && "Algunos enlaces dirigen a direcciones sin conexión segura.",
   ].filter(Boolean) as string[];
-  const mobileProblems = [!hasViewport && "El sitio no declara una configuración móvil responsive."].filter(Boolean) as string[];
+  const mobileProblems = [
+    !hasViewport && "El sitio no está preparado correctamente para adaptarse a teléfonos y tablets.",
+    !hasAltCoverage && "Parte del contenido visual puede ser difícil de comprender en navegación asistida desde móviles.",
+  ].filter(Boolean) as string[];
   const conversionProblems = [
-    !hasCta && "No se detectó un llamado a la acción comercial claro.",
-    !hasForm && "No se detectó un formulario para convertir visitas en oportunidades.",
+    !hasCta && "No se encontró una invitación clara para cotizar, reservar, comprar o contactar.",
+    !hasForm && "No se encontró un formulario para transformar visitas en consultas.",
+    hasForm && !hasFormLabels && "El formulario puede resultar confuso porque sus campos no están identificados claramente.",
     !whatsapp && "No se encontró un acceso directo a WhatsApp desde el sitio.",
+    !tel && "No se encontró un teléfono presionable para llamar desde un celular.",
+    !contactUrl && "No se identificó una página de contacto o información empresarial fácilmente accesible.",
   ].filter(Boolean) as string[];
   const seoProblems = [
-    !hasTitle && "El sitio no presenta un título SEO adecuado.",
-    !hasDescription && "Falta una descripción SEO clara para atraer clics desde buscadores.",
-    !hasH1 && "No se detectó un H1 que comunique el servicio principal.",
-    !hasStructuredData && "No se detectaron datos estructurados para ayudar a los buscadores a interpretar el negocio.",
+    !hasTitle && "El resultado del sitio en Google no tiene un título claramente definido.",
+    titleText.length > 60 && "El título puede aparecer cortado en los resultados de Google.",
+    !hasDescription && "El resultado de Google no cuenta con una descripción atractiva del negocio.",
+    descriptionText.length > 165 && "La descripción puede aparecer cortada en los resultados de búsqueda.",
+    !hasH1 && "La página no comunica con claridad cuál es su servicio o propuesta principal.",
+    !hasCanonical && "No se encontró una indicación clara de cuál es la versión principal de la página.",
+    !hasLanguage && "El sitio no informa correctamente el idioma principal de su contenido.",
+    !hasStructuredData && "Google recibe poca información adicional para comprender el tipo de negocio y sus servicios.",
+    isNoIndex && "La página solicita no aparecer en los resultados de los buscadores.",
   ].filter(Boolean) as string[];
   const socialProblems = [
-    !hasSocialLinks && "El sitio no enlaza perfiles sociales corporativos.",
-    !hasOpenGraph && "No se detectó configuración Open Graph para compartir contenidos correctamente.",
+    !hasSocialLinks && "El sitio no conduce a perfiles sociales oficiales.",
+    socialLinks.length === 1 && "Solo se encontró una red social enlazada; conviene revisar la coherencia con las demás plataformas de la empresa.",
+    !hasOpenGraph && "Los enlaces del sitio pueden compartirse en redes sin imagen, título o descripción adecuados.",
+    !social("instagram.com") && "Instagram no está enlazado desde el sitio oficial.",
+    !social("facebook.com") && "Facebook no está enlazado desde el sitio oficial.",
+    !social("linkedin.com") && "LinkedIn no está enlazado desde el sitio oficial; se debe validar si es relevante para su público.",
   ].filter(Boolean) as string[];
 
   const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0];
