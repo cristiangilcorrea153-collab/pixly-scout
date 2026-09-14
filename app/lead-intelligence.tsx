@@ -92,6 +92,13 @@ type Prospect = {
   intelligenceServices?: string[];
   pixlyServices?: string[];
   alojaServices?: string[];
+  performanceServices?: string[];
+  aestheticProblems?: string[];
+  navigationProblems?: string[];
+  mobileProblems?: string[];
+  conversionProblems?: string[];
+  seoProblems?: string[];
+  socialProblems?: string[];
   contactSources?: Record<string, string | undefined>;
   owner?: string;
   nextActionAt?: string;
@@ -288,10 +295,17 @@ function Channel({
   );
 }
 
-function outreachScript(p: Prospect) {
-  const problem = p.problems?.[0] || p.reason || "una oportunidad de mejora digital";
-  const service = p.intelligenceServices?.[0] || p.pixlyServices?.[0] || p.recommendedService || "una auditoría digital";
-  return `Hola, equipo de ${p.name}. Analizamos su presencia digital y detectamos ${problem.toLowerCase()} Desde Pixly podemos ayudarles con ${service}. ¿Les gustaría recibir un diagnóstico breve con las oportunidades prioritarias?`;
+function primaryProblem(p: Prospect) {
+  return p.problems?.[0] || p.reason || "una oportunidad de mejora digital";
+}
+function primaryService(p: Prospect) {
+  return p.pixlyServices?.[0] || p.performanceServices?.[0] || p.intelligenceServices?.[0] || p.recommendedService || "una auditoría digital";
+}
+function phoneScript(p: Prospect) {
+  return `Hola, ¿hablo con la persona encargada de marketing o del sitio web de ${p.name}? Mi nombre es [NOMBRE] y llamo de Pixly. Revisamos su presencia digital y detectamos ${primaryProblem(p).toLowerCase()} Podemos ayudarles con ${primaryService(p)}. Quisiera hacerle una pregunta breve: ¿actualmente están trabajando en mejorar esta área? Si le parece, podemos agendar una revisión de 20 minutos y mostrarle las oportunidades prioritarias sin compromiso.`;
+}
+function emailScript(p: Prospect) {
+  return `Asunto: Oportunidades digitales detectadas en ${p.name}\n\nHola, equipo de ${p.name}:\n\nRevisamos su presencia digital y detectamos ${primaryProblem(p).toLowerCase()} Desde Pixly podemos ayudarles mediante ${primaryService(p)}.\n\nPodemos compartirles un diagnóstico breve con las mejoras prioritarias y su posible impacto comercial. ¿Les acomoda coordinar una reunión de 20 minutos esta semana?\n\nSaludos,\nEquipo Pixly`;
 }
 function contactSource(p: Prospect, label: string) {
   const keys: Record<string,string>={"Teléfono":"phone","Correo":"email","WhatsApp":"whatsapp","Sitio web":"website","LinkedIn":"linkedin","Instagram":"instagram","Facebook":"facebook","Google Maps":"mapsUrl"};
@@ -326,6 +340,7 @@ export default function LeadIntelligence() {
   const [batchProgress, setBatchProgress] = useState<{current:number;total:number}|null>(null);
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
   const [usage, setUsage] = useState({google:0,brave:0});
+  const [nextPageToken, setNextPageToken] = useState<string | null>(null);
   const batchController = useRef<AbortController | null>(null);
   const filtered = useMemo(
     () =>
@@ -370,10 +385,33 @@ export default function LeadIntelligence() {
       const data: any = await r.json();
       setItems(data.prospects || []);
       setSelected(data.prospects?.[0] || null);
-      setSelectedIds(new Set((data.prospects || []).map((p: Prospect) => p.placeId)));
+      setSelectedIds(new Set());
+      setNextPageToken(data.nextPageToken || null);
       setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));
       setSource(data.mode || "live");
       setNotice(data.notice || (data.prospects?.length ? "" : "No se encontraron empresas que cumplan el perfil Pixly."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadMore() {
+    if (!nextPageToken || loading) return;
+    setLoading(true);
+    try {
+      const location = commune || city;
+      const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&city=${encodeURIComponent(location)}&pageToken=${encodeURIComponent(nextPageToken)}`);
+      const data: any = await r.json();
+      if (!r.ok) throw new Error(data.error || "No fue posible cargar más empresas.");
+      setItems((current) => {
+        const merged = [...current, ...(data.prospects || [])];
+        return [...new Map(merged.map((item) => [item.placeId, item])).values()].sort((a,b)=>b.score-a.score);
+      });
+      setNextPageToken(data.nextPageToken || null);
+      setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));
+      setNotice(data.notice || "Se agregaron más empresas.");
+    } catch (error: any) {
+      setNotice(error.message || "No fue posible cargar más empresas.");
     } finally {
       setLoading(false);
     }
@@ -394,6 +432,7 @@ export default function LeadIntelligence() {
     setSelectedIds(new Set());
     setFailedIds(new Set());
     setUsage({google:0,brave:0});
+    setNextPageToken(null);
     setNotice("");
   }
 
@@ -408,10 +447,18 @@ export default function LeadIntelligence() {
       "Necesidad digital": p.needScore ?? "", "Contactabilidad": p.contactabilityScore ?? "",
       "Presupuesto estimado": p.estimatedBudget ?? "", "Plan Pixly recomendado": p.recommendedService ?? "",
       "Problemas encontrados": (p.problems || [p.reason]).join(" | "),
-      "Servicios Pixly Intelligence": (p.intelligenceServices || []).join(" | "),
+      "Problemas estéticos": (p.aestheticProblems || []).join(" | "),
+      "Problemas de navegación": (p.navigationProblems || []).join(" | "),
+      "Problemas móviles": (p.mobileProblems || []).join(" | "),
+      "Problemas de conversión": (p.conversionProblems || []).join(" | "),
+      "Problemas SEO": (p.seoProblems || []).join(" | "),
+      "Problemas e incongruencias en redes": (p.socialProblems || []).join(" | "),
       "Servicios Pixly específicos": (p.pixlyServices || []).join(" | "),
+      "Servicios Pixly Performance": (p.performanceServices || []).join(" | "),
+      "Servicios Pixly Intelligence": (p.intelligenceServices || []).join(" | "),
       "Servicios Aloja Agency": (p.alojaServices || []).join(" | "),
-      "Guion comercial sugerido": outreachScript(p),
+      "Guion para llamada": phoneScript(p),
+      "Guion para correo": emailScript(p),
       Responsable: p.owner ?? "", "Próxima acción": p.nextActionAt ?? "",
       Historial: (p.history || []).map((entry)=>`${entry.at}: ${entry.detail}`).join(" | "),
       Calificación: p.rating, Reseñas: p.reviews,
@@ -459,16 +506,21 @@ export default function LeadIntelligence() {
       const socialLine = `Web: ${p.website || "No encontrado"}   LinkedIn: ${p.linkedin || "No encontrado"}   Instagram: ${p.instagram || "No encontrado"}   Facebook: ${p.facebook || "No encontrado"}`;
       pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(contactLine,175),16,y+31);
       pdf.setTextColor(170,176,196); pdf.text(pdf.splitTextToSize(socialLine,175),16,y+39);
-      const intelligenceLine = `Pixly Intelligence: ${(p.intelligenceServices || ["Diagnóstico de marketing"]).join(" · ")}`;
-      const pixlyLine = `Pixly: ${(p.pixlyServices || [p.recommendedService || "Servicio por definir"]).join(" · ")}`;
-      pdf.setTextColor(166,103,255); pdf.text(pdf.splitTextToSize(intelligenceLine,175),16,y+52);
-      pdf.setTextColor(199,243,54); pdf.text(pdf.splitTextToSize(pixlyLine,175),16,y+61);
+      const pixlyLine = `1. Pixly: ${(p.pixlyServices || [p.recommendedService || "Servicio por definir"]).join(" · ")}`;
+      const performanceLine = `2. Pixly Performance: ${(p.performanceServices || ["Diagnóstico de redes y campañas"]).join(" · ")}`;
+      const intelligenceLine = `3. Pixly Intelligence: ${(p.intelligenceServices || ["Diagnóstico de marketing"]).join(" · ")}`;
+      pdf.setTextColor(199,243,54); pdf.text(pdf.splitTextToSize(pixlyLine,175),16,y+52);
+      pdf.setTextColor(255,43,133); pdf.text(pdf.splitTextToSize(performanceLine,175),16,y+64);
+      pdf.setTextColor(166,103,255); pdf.text(pdf.splitTextToSize(intelligenceLine,175),16,y+76);
+      const issueLine = `Auditoría: ${[...(p.aestheticProblems||[]),...(p.navigationProblems||[]),...(p.mobileProblems||[]),...(p.conversionProblems||[]),...(p.seoProblems||[]),...(p.socialProblems||[])].join(" · ") || "Sin hallazgos adicionales"}`;
+      pdf.setTextColor(220,224,236); pdf.text(pdf.splitTextToSize(issueLine,175),16,y+88);
       if (p.alojaServices?.length) {
-        pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(`Aloja Agency: ${p.alojaServices.join(" · ")}`,175),16,y+70);
+        pdf.setTextColor(37,217,242); pdf.text(pdf.splitTextToSize(`4. Aloja Agency: ${p.alojaServices.join(" · ")}`,175),16,y+103);
       }
-      const scriptY=p.alojaServices?.length?80:71;
-      pdf.setTextColor(220,224,236); pdf.text(pdf.splitTextToSize(`Guion sugerido: ${outreachScript(p)}`,175),16,y+scriptY);
-      y+=p.alojaServices?.length?110:101;
+      const scriptY=p.alojaServices?.length?116:104;
+      pdf.setTextColor(220,224,236); pdf.text(pdf.splitTextToSize(`Guion para llamada: ${phoneScript(p)}`,175),16,y+scriptY);
+      pdf.text(pdf.splitTextToSize(`Guion para correo: ${emailScript(p)}`,175),16,y+scriptY+23);
+      y+=165;
     });
     const filename = `pixly-scout-${new Date().toISOString().slice(0,10)}.pdf`;
     const blob = pdf.output("blob");
@@ -728,6 +780,7 @@ export default function LeadIntelligence() {
           </Button>
         </div>
         {(usage.google>0||usage.brave>0) && <p className="mt-2 text-right text-xs text-muted-foreground">Consumo de esta sesión: Google Places {usage.google} · Brave Search {usage.brave}</p>}
+        {!!items.length && <p className="mt-1 text-right text-xs text-cyan-300">Analizar {selectedIds.size} seleccionados consumirá hasta {selectedIds.size * 2} consultas Brave. La auditoría inicial y “Cargar 20 más” no consumen Brave.</p>}
       </section>
 
       <section className="mx-auto grid max-w-[1600px] grid-cols-2 gap-3 px-4 pb-5 lg:grid-cols-4 lg:px-7">
@@ -804,6 +857,7 @@ export default function LeadIntelligence() {
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {nextPageToken && <Button size="sm" variant="outline" onClick={loadMore} disabled={loading}><Download/>Cargar 20 más</Button>}
               {batchProgress && <span className="text-xs text-cyan-300">Analizando {batchProgress.current}/{batchProgress.total}</span>}
               {analyzing && batchProgress ? <Button size="sm" variant="outline" onClick={()=>batchController.current?.abort()}><Square/>Cancelar</Button> : <Button size="sm" variant="outline" onClick={analyzeBatch} disabled={!selectedIds.size}><Play/>Analizar selección</Button>}
               {!!failedIds.size && !analyzing && <Button size="sm" variant="outline" onClick={retryFailures}><Loader2/>Reintentar {failedIds.size}</Button>}
@@ -1004,6 +1058,23 @@ export default function LeadIntelligence() {
                   {(selected.problems || [selected.reason]).map((problem) => <li key={problem} className="flex gap-2"><span className="text-pink-400">•</span><span>{problem}</span></li>)}
                 </ul>
               </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[
+                  ["Estética y marca", selected.aestheticProblems],
+                  ["Navegación", selected.navigationProblems],
+                  ["Experiencia móvil", selected.mobileProblems],
+                  ["Conversión", selected.conversionProblems],
+                  ["SEO", selected.seoProblems],
+                  ["Redes y plataformas", selected.socialProblems],
+                ].filter(([,values]) => (values as string[] | undefined)?.length).map(([label,values]) => (
+                  <div key={label as string} className="rounded-xl border p-3">
+                    <p className="text-xs font-medium text-cyan-300">{label as string}</p>
+                    <ul className="mt-2 space-y-1 text-xs leading-5 text-muted-foreground">
+                      {(values as string[]).map((value) => <li key={value}>• {value}</li>)}
+                    </ul>
+                  </div>
+                ))}
+              </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Capacidad comercial</p><p className="mt-1 text-xl font-semibold">{selected.capacityScore ?? "—"}<span className="text-sm text-muted-foreground">/100</span></p></div>
                 <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Necesidad digital</p><p className="mt-1 text-xl font-semibold">{selected.needScore ?? "—"}<span className="text-sm text-muted-foreground">/100</span></p></div>
@@ -1013,31 +1084,36 @@ export default function LeadIntelligence() {
                 <div className="rounded-xl border p-3"><p className="flex items-center gap-2 text-xs text-muted-foreground"><DollarSign className="size-4"/>Capacidad mínima estimada</p><p className="mt-1 font-medium">{selected.estimatedBudget || "Desde $300.000 CLP/mes"}</p></div>
                 <div className="rounded-xl border p-3"><p className="flex items-center gap-2 text-xs text-muted-foreground"><BriefcaseBusiness className="size-4"/>Plan Pixly recomendado</p><p className="mt-1 font-medium text-lime-300">{selected.recommendedService || "Auditoría Pixly"}</p></div>
               </div>
+              <div className="rounded-xl border border-lime-300/20 bg-lime-300/[.03] p-4">
+                <h3 className="font-medium text-lime-300">1. Pixly · Web, diseño y conversión</h3>
+                <ul className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
+                  {(selected.pixlyServices || ["Auditoría digital y estrategia de crecimiento"]).map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-lime-300"/><span>{service}</span></li>)}
+                </ul>
+              </div>
+              <div className="rounded-xl border border-pink-400/20 bg-pink-400/[.04] p-4">
+                <h3 className="font-medium text-pink-300">2. Pixly Performance · Campañas y redes</h3>
+                <p className="mt-1 text-xs text-muted-foreground">Corrige incongruencias entre plataformas y transforma la presencia social en campañas medibles.</p>
+                <ul className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
+                  {(selected.performanceServices || ["Diagnóstico de redes y campañas"]).map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-pink-300"/><span>{service}</span></li>)}
+                </ul>
+                <a href="https://pixlyaimarketing.com/performance" target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs text-pink-300 hover:underline">Conocer Pixly Performance <ExternalLink className="size-3"/></a>
+              </div>
               <div className="rounded-xl border border-violet-400/20 bg-violet-400/[.04] p-4">
-                <h3 className="font-medium text-violet-300">1. Pixly Intelligence</h3>
-                <p className="mt-1 text-xs text-muted-foreground">Inteligencia artificial aplicada a datos de marketing para convertir hallazgos en prioridades y decisiones.</p>
+                <h3 className="font-medium text-violet-300">3. Pixly Intelligence · Datos y decisiones</h3>
                 <ul className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
                   {(selected.intelligenceServices || ["Pixly Marketing AI — diagnóstico de rendimiento multicanal"]).map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-violet-300"/><span>{service}</span></li>)}
                 </ul>
                 <a href="https://pixlyaimarketing.com/marketing-intelligence" target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs text-violet-300 hover:underline">Conocer Pixly Intelligence <ExternalLink className="size-3"/></a>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-lime-300/20 bg-lime-300/[.03] p-4">
-                  <h3 className="font-medium text-lime-300">2. Servicios específicos de Pixly</h3>
-                  <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-                    {(selected.pixlyServices || ["Auditoría digital y estrategia de crecimiento"]).map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-lime-300"/><span>{service}</span></li>)}
+              {!!selected.alojaServices?.length && (
+                <div className="rounded-xl border border-cyan-300/20 bg-cyan-300/[.03] p-4">
+                  <h3 className="font-medium text-cyan-300">4. Aloja Agency · Soluciones para hotelería</h3>
+                  <ul className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
+                    {selected.alojaServices.map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-cyan-300"/><span>{service}</span></li>)}
                   </ul>
+                  <a href="https://aloja-agency.web.app" target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs text-cyan-300 hover:underline">Visitar Aloja Agency <ExternalLink className="size-3"/></a>
                 </div>
-                {!!selected.alojaServices?.length && (
-                  <div className="rounded-xl border border-cyan-300/20 bg-cyan-300/[.03] p-4">
-                    <h3 className="font-medium text-cyan-300">3. Soluciones para hoteles · Aloja Agency</h3>
-                    <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-                      {selected.alojaServices.map((service) => <li key={service} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-cyan-300"/><span>{service}</span></li>)}
-                    </ul>
-                    <a href="https://aloja-agency.web.app" target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs text-cyan-300 hover:underline">Visitar Aloja Agency <ExternalLink className="size-3"/></a>
-                  </div>
-                )}
-              </div>
+              )}
               <div>
                 <h3 className="mb-3 font-medium">Canales de contacto</h3>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -1156,9 +1232,15 @@ export default function LeadIntelligence() {
                   <Input type="date" value={selected.nextActionAt||""} onChange={(event)=>{const next={...selected,nextActionAt:event.target.value};setSelected(next);setItems((current)=>current.map((item)=>item.placeId===next.placeId?next:item));}}/>
                 </div>
               </div>
-              <div className="rounded-xl border bg-white/[.025] p-4">
-                <h3 className="text-sm font-medium">Guion comercial sugerido</h3>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{outreachScript(selected)}</p>
+              <div className="grid gap-3">
+                <div className="rounded-xl border bg-white/[.025] p-4">
+                  <h3 className="text-sm font-medium">Guion para llamada telefónica</h3>
+                  <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">{phoneScript(selected)}</p>
+                </div>
+                <div className="rounded-xl border bg-white/[.025] p-4">
+                  <h3 className="text-sm font-medium">Guion para correo</h3>
+                  <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">{emailScript(selected)}</p>
+                </div>
               </div>
               {!!selected.history?.length && <div><h3 className="mb-2 text-sm font-medium">Historial</h3><div className="max-h-36 space-y-2 overflow-y-auto">{[...selected.history].reverse().map((entry,index)=><div key={`${entry.at}-${index}`} className="rounded-lg border px-3 py-2 text-xs"><span className="text-muted-foreground">{new Date(entry.at).toLocaleString("es-CL")}</span><span className="ml-2">{entry.detail}</span></div>)}</div></div>}
               <div>
