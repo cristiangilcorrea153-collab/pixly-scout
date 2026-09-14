@@ -295,18 +295,32 @@ function Channel({
   );
 }
 
-function primaryProblem(p: Prospect) {
-  return p.problems?.[0] || p.reason || "una oportunidad de mejora digital";
+function opportunityList(p: Prospect) {
+  return (p.problems?.length ? p.problems : [p.reason])
+    .filter(Boolean)
+    .slice(0, 4)
+    .map((problem) => problem.replace(/\.$/, ""));
 }
-function primaryService(p: Prospect) {
-  return p.pixlyServices?.[0] || p.performanceServices?.[0] || p.intelligenceServices?.[0] || p.recommendedService || "una auditoría digital";
+function serviceList(p: Prospect) {
+  return [
+    ...(p.pixlyServices || []),
+    ...(p.performanceServices || []),
+    ...(p.intelligenceServices || []),
+    ...(p.alojaServices || []),
+  ].filter(Boolean).slice(0, 3);
 }
 function phoneScript(p: Prospect) {
-  return `Hola, ¿hablo con la persona encargada de marketing o del sitio web de ${p.name}? Mi nombre es [NOMBRE] y llamo de Pixly. Revisamos su presencia digital y detectamos ${primaryProblem(p).toLowerCase()} Podemos ayudarles con ${primaryService(p)}. Quisiera hacerle una pregunta breve: ¿actualmente están trabajando en mejorar esta área? Si le parece, podemos agendar una revisión de 20 minutos y mostrarle las oportunidades prioritarias sin compromiso.`;
+  const opportunities = opportunityList(p);
+  const services = serviceList(p);
+  return `Hola, ¿hablo con la empresa ${p.name}? Mi nombre es [NOMBRE] y soy parte de Pixly. Encontramos su empresa mientras revisábamos negocios de ${p.category.toLowerCase()} en ${p.city}. Al conocer su presencia digital vimos algunas oportunidades que podrían ayudarles a recibir más consultas y presentar mejor sus servicios, especialmente: ${opportunities.join("; ").toLowerCase()}. No se trata de una llamada técnica; queremos mostrarles de manera sencilla qué se puede mejorar y qué acciones tendrían mayor prioridad. Desde Pixly podemos apoyarles con ${services.join(", ") || "una revisión digital y un plan de mejora"}. ¿Actualmente están trabajando con alguien en estas áreas? [ESCUCHAR RESPUESTA]. Si le parece, podemos coordinar una conversación breve de 20 minutos para mostrarle los hallazgos y recomendarle los primeros pasos, sin compromiso. ¿Qué día le acomodaría?`;
 }
 function emailScript(p: Prospect) {
-  return `Asunto: Oportunidades digitales detectadas en ${p.name}\n\nHola, equipo de ${p.name}:\n\nRevisamos su presencia digital y detectamos ${primaryProblem(p).toLowerCase()} Desde Pixly podemos ayudarles mediante ${primaryService(p)}.\n\nPodemos compartirles un diagnóstico breve con las mejoras prioritarias y su posible impacto comercial. ¿Les acomoda coordinar una reunión de 20 minutos esta semana?\n\nSaludos,\nEquipo Pixly`;
+  const opportunities = opportunityList(p);
+  const services = serviceList(p);
+  const bullets = opportunities.map((item) => `• ${item}`).join("\n");
+  return `Asunto: Vimos oportunidades de mejora para ${p.name}\n\nHola, equipo de ${p.name}:\n\nEncontramos su empresa mientras revisábamos negocios de ${p.category.toLowerCase()} en ${p.city} y analizamos su presencia digital. Vimos algunas oportunidades que podrían ayudarles a presentar mejor sus servicios y generar más consultas:\n\n${bullets}\n\nDesde Pixly podemos ayudarles con ${services.join(", ") || "una revisión digital y un plan de mejora priorizado"}. La idea es explicarles los hallazgos de forma sencilla y recomendar solo las acciones que realmente puedan aportar al negocio.\n\n¿Les gustaría que coordinemos una conversación breve de 20 minutos para mostrarles las oportunidades principales?\n\nSaludos,\n[NOMBRE]\nEquipo Pixly`;
 }
+
 function contactSource(p: Prospect, label: string) {
   const keys: Record<string,string>={"Teléfono":"phone","Correo":"email","WhatsApp":"whatsapp","Sitio web":"website","LinkedIn":"linkedin","Instagram":"instagram","Facebook":"facebook","Google Maps":"mapsUrl"};
   return p.contactSources?.[keys[label]];
@@ -405,8 +419,8 @@ export default function LeadIntelligence() {
       if (!r.ok) throw new Error(data.error || "No fue posible cargar más empresas.");
       setItems((current) => {
         const merged = [...new Map([...current, ...(data.prospects || [])].map((item) => [item.placeId, item])).values()].sort((a,b)=>b.score-a.score);
-        setNextPageToken(merged.length >= 100 ? null : (data.nextPageToken || null));
-        return merged.slice(0,100);
+        setNextPageToken(merged.length >= 60 ? null : (data.nextPageToken || null));
+        return merged.slice(0,60);
       });
       setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));
       setNotice(data.notice || "Se agregaron más empresas.");
