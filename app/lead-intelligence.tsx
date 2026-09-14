@@ -496,8 +496,8 @@ export default function LeadIntelligence() {
     pdf.setTextColor(170,176,196); pdf.setFontSize(10); pdf.text(`${query} · ${commune || city} · ${new Date().toLocaleDateString("es-CL")}`,16,40);
     pdf.setTextColor(255,255,255); pdf.setFontSize(11); pdf.text(`${exportRows.length} prospectos seleccionados · ${exportRows.filter(p=>p.score>=80).length} de prioridad alta`,16,52);
     let y=64;
-    exportRows.slice(0,20).forEach((p,i)=>{
-      if(y>245){pdf.addPage();pdf.setFillColor(8,8,18);pdf.rect(0,0,210,297,"F");y=20;}
+    exportRows.forEach((p,i)=>{
+      if(y>115){pdf.addPage();pdf.setFillColor(8,8,18);pdf.rect(0,0,210,297,"F");y=20;}
       pdf.setTextColor(255,43,133); pdf.setFontSize(9); pdf.text(`#${i+1} · ${p.score}/100`,16,y);
       pdf.setTextColor(255,255,255); pdf.setFontSize(13); pdf.text(p.name,16,y+6,{maxWidth:175});
       pdf.setTextColor(170,176,196); pdf.setFontSize(9); pdf.text(`${p.category} · ${p.city} · ${p.rating} estrellas · ${p.reviews} reseñas`,16,y+12,{maxWidth:175});
