@@ -1,7 +1,8 @@
 name: Integrate real scout map
 on:
+  workflow_dispatch:
   push:
-    branches: ["optimizacion-brave-volumen-2026-09"]
+    branches: ["optimizacion-brave-volumen-2026-09", "main"]
 permissions:
   contents: write
 jobs:
@@ -10,22 +11,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: optimizacion-brave-volumen-2026-09
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
       - name: Patch map UI
         shell: python
         run: |
           from pathlib import Path
-          import re
           p = Path("app/lead-intelligence.tsx")
           s = p.read_text()
           if 'from "@/components/scout-map"' not in s:
               s = s.replace('import { Textarea } from "@/components/ui/textarea";', 'import { Textarea } from "@/components/ui/textarea";\nimport { ScoutMap } from "@/components/scout-map";', 1)
           start = s.find('              <div className="map-grid relative min-h-[420px] overflow-hidden bg-[#0b1220]">')
           end = s.find('              <div className="border-l p-4">', start)
-          if start < 0 or end < 0:
-              raise SystemExit(f"MAP_BLOCK_NOT_FOUND start={start} end={end}")
-          replacement = '''              <div className="relative min-h-[420px] overflow-hidden bg-[#07101c]">
+          if start >= 0 and end >= 0:
+              replacement = '''              <div className="relative min-h-[420px] overflow-hidden bg-[#07101c]">
                 <ScoutMap
                   prospects={filtered}
                   selectedPlaceId={selected?.placeId ?? null}
@@ -36,15 +35,20 @@ jobs:
                 />
               </div>
 '''
-          s = s[:start] + replacement + s[end:]
+              s = s[:start] + replacement + s[end:]
           p.write_text(s)
       - name: Commit patch and remove workflow
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/lead-intelligence.tsx
-          git commit -m "feat: conectar mapa real a resultados de Scout"
-          git rm .github/workflows/integrate-real-map.yml
-          git commit -m "chore: eliminar workflow temporal del mapa"
-          git push origin optimizacion-brave-volumen-2026-09
+          if git diff --quiet -- app/lead-intelligence.tsx; then
+            git rm .github/workflows/integrate-real-map.yml
+            git commit -m "chore: limpiar workflow temporal del mapa"
+          else
+            git add app/lead-intelligence.tsx
+            git commit -m "feat: conectar mapa real a resultados de Scout"
+            git rm .github/workflows/integrate-real-map.yml
+            git commit -m "chore: eliminar workflow temporal del mapa"
+          fi
+          git push origin HEAD:${{ github.ref_name }}
