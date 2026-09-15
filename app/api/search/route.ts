@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { analyzeWebsite, buildRecommendations, definitiveScores } from "@/lib/website-analysis";
 import { isAuthenticated } from "@/lib/auth";
 import { getCache, setCache } from "@/lib/scout-store";
-import { searchPublicProfilesOptimized } from "@/lib/brave-enrichment";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const demoCompanies = [
   ["ClimaSur Servicios","Climatización",92,4.8,87,"Providencia","+56 2 2345 6789","contacto@climasur.cl"],
@@ -29,14 +31,20 @@ export async function GET(request:NextRequest){
   if(provider!=="google" && braveKey){
     if(pageToken)return NextResponse.json({mode:"live",prospects:[],nextPageToken:null,usage:{google:0,brave:0},notice:"Brave Place Search no usa paginación aquí. Ejecuta otra variante de búsqueda para descubrir más empresas."});
 
-    // Version the key whenever discovery/normalization changes so a cached
-    // result from an earlier deployment cannot hide a fresh Brave response.
     const cacheKey=`place:v3:${q.toLowerCase()}|${city.toLowerCase()}|cl|100`;
     const cached=await getCache<any>(cacheKey);
     if(cached)return NextResponse.json({...cached,usage:{google:0,brave:0},notice:`Resultados reutilizados desde caché. ${cached.prospects?.length||0} empresas disponibles sin nueva consulta Brave.`});
 
     const params=new URLSearchParams({q,location:`${city} Chile`,country:"CL",search_lang:"es",ui_lang:"es-CL",units:"metric",count:"100"});
-    const response=await fetch(`https://api.search.brave.com/res/v1/local/place_search?${params.toString()}`,{headers:{Accept:"application/json","X-Subscription-Token":braveKey},cache:"no-store"});
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    let response:Response;
+    try{
+      response=await fetch(`https://api.search.brave.com/res/v1/local/place_search?${params.toString()}`,{headers:{Accept:"application/json","X-Subscription-Token":braveKey},cache:"no-store",signal:controller.signal});
+    }catch(error){
+      console.error("Brave Place Search request failed",error);
+      return NextResponse.json({error:"No fue posible conectar con Brave Place Search. Revisa la conexión, la clave y la cuota."},{status:502});
+    }finally{clearTimeout(timeout);}
     if(!response.ok){
       const detail=await response.json().catch(()=>null) as any;
       console.error("Brave Place Search",response.status,detail);
@@ -52,10 +60,6 @@ export async function GET(request:NextRequest){
       return `brave-${raw.slice(0,180)}`;
     };
     const profileUrl=(p:any,pattern:RegExp)=>Array.isArray(p.profiles)?p.profiles.find((profile:any)=>pattern.test(String(profile?.url||"")))?.url:undefined;
-    // Do not discard businesses at discovery time based on estimated capacity.
-    // Capacity remains a scoring signal; the UI's rating/filtering should decide
-    // which prospects are visible. This prevents valid local results from
-    // becoming an apparent "0 empresas" response.
     const baseProspects=results.map((p:any)=>{
       const rating=Number(p.rating?.ratingValue||0),reviews=Number(p.rating?.reviewCount||0),website=typeof p.url==="string"&&/^https?:\/\//i.test(p.url)?p.url:undefined;
       const phone=p.contact?.telephone,email=p.contact?.email,address=p.postal_address?.displayAddress||"",category=Array.isArray(p.categories)&&p.categories.length?p.categories[0]:q;
@@ -81,11 +85,7 @@ export async function GET(request:NextRequest){
     }
     prospects.sort((a:any,b:any)=>b.score-a.score);
     const result={mode:"live",prospects,nextPageToken:null,usage:{google:0,brave:1},notice:`Brave devolvió ${results.length} resultados en 1 búsqueda. Se auditaron ${audited} sitios directamente; WhatsApp se busca primero en el sitio oficial sin consumir otra API.`};
-    // Never cache an empty discovery. A temporary provider/index miss must not
-    // become a 12-hour "0 empresas" result for the same query.
-    if(prospects.length>0){
-      await setCache(cacheKey,{...result,usage:{google:0,brave:0}},1000*60*60*12);
-    }
+    if(prospects.length>0)await setCache(cacheKey,{...result,usage:{google:0,brave:0}},1000*60*60*12);
     return NextResponse.json(result);
   }
 
@@ -96,7 +96,7 @@ export async function GET(request:NextRequest){
   if(!response.ok){const detail=await response.json().catch(()=>null) as any;const expired=pageToken&&response.status===400;console.error("Google Places Text Search",response.status,detail?.error?.status,detail?.error?.message);return NextResponse.json({error:expired?"La página de resultados venció. Presiona Buscar nuevamente y luego Cargar 20 más.":"Google Places no respondió correctamente. Intenta nuevamente en unos segundos."},{status:502});}
   const data=await response.json() as any;
   const baseProspects=(data.places||[]).map((p:any)=>{const hasWeb=!!p.websiteUri,reviews=p.userRatingCount||0,rating=p.rating||0,price=String(p.priceLevel||"");const capacityScore=Math.min(100,(reviews>=250?40:reviews>=100?34:reviews>=50?26:reviews>=25?16:6)+(rating>=4.5?20:rating>=4.1?15:8)+(hasWeb?15:0)+(/EXPENSIVE|VERY_EXPENSIVE/.test(price)?20:/MODERATE/.test(price)?12:4)+(p.businessStatus==="OPERATIONAL"?5:0));const prospect:any={placeId:p.id,name:p.displayName?.text||"Empresa",category:p.primaryTypeDisplayName?.text||p.types?.[0]?.replaceAll("_"," ")||q,address:p.formattedAddress||"",city,latitude:p.location?.latitude,longitude:p.location?.longitude,rating,reviews,priceLevel:price,phone:p.internationalPhoneNumber||p.nationalPhoneNumber,website:p.websiteUri,mapsUrl:p.googleMapsUri,capacityScore,estimatedBudget:"Desde $300.000 CLP/mes",recommendedService:capacityScore>=82?"Pixly Plus · USD 1.697":"Pixly Founder · USD 1.147",reason:hasWeb?`Negocio consolidado con ${reviews} reseñas; se realizará una auditoría técnica del sitio.`:`Negocio activo con ${reviews} reseñas y demanda comprobable, pero sin sitio web detectado.`,status:"nuevo",source:"Google Places",contactConfidence:"media"};return {...prospect,...definitiveScores(prospect),...buildRecommendations(`${q} ${prospect.category}`,prospect)};}).filter((p:any)=>p.capacityScore>=60);
-  const prospects:any[]=[];let audited=0;for(let index=0;index<baseProspects.length;index+=6){const rows=await Promise.all(baseProspects.slice(index,index+6).map(async(prospect:any)=>{if(!prospect.website)return prospect;try{const site=await analyzeWebsite(prospect.website);audited++;const contacts={...site.contacts,phone:site.contacts.phone||prospect.phone,email:site.contacts.email||undefined};const contactSources={phone:site.contacts.phone?"Sitio oficial":prospect.phone?"Google Places":undefined,email:site.contacts.email?"Sitio oficial":undefined,whatsapp:site.contacts.whatsapp?"Sitio oficial":undefined};const recommendations=buildRecommendations(`${q} ${prospect.category}`,{...prospect,...contacts},site.audit);const merged={...prospect,...contacts,...recommendations,contactSources,source:"Google Places + auditoría del sitio",reason:recommendations.problems.join(" ")};return {...merged,...definitiveScores(merged,site.audit);}catch{return prospect;}}));prospects.push(...rows);}
+  const prospects:any[]=[];let audited=0;for(let index=0;index<baseProspects.length;index+=6){const rows=await Promise.all(baseProspects.slice(index,index+6).map(async(prospect:any)=>{if(!prospect.website)return prospect;try{const site=await analyzeWebsite(prospect.website);audited++;const contacts={...site.contacts,phone:site.contacts.phone||prospect.phone,email:site.contacts.email||undefined};const contactSources={phone:site.contacts.phone?"Sitio oficial":prospect.phone?"Google Places":undefined,email:site.contacts.email?"Sitio oficial":undefined,whatsapp:site.contacts.whatsapp?"Sitio oficial":undefined};const recommendations=buildRecommendations(`${q} ${prospect.category}`,{...prospect,...contacts},site.audit);const merged={...prospect,...contacts,...recommendations,contactSources,source:"Google Places + auditoría del sitio",reason:recommendations.problems.join(" ")};return {...merged,...definitiveScores(merged,site.audit)};}catch{return prospect;}}));prospects.push(...rows);}
   prospects.sort((a:any,b:any)=>b.score-a.score);
   return NextResponse.json({mode:"live",prospects,nextPageToken:data.nextPageToken||null,usage:{google:1,brave:0},notice:`Google devolvió ${prospects.length} empresas. Para maximizar volumen y reducir coste, usa Brave como proveedor principal.`});
 }
