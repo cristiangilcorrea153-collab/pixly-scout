@@ -32,6 +32,8 @@ import {
   Play,
   Square,
   Trash2,
+  History,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -226,8 +228,12 @@ const statuses: Record<string, string> = {
   descartado: "Descartado",
 };
 
+type SearchHistoryEntry = { id:string; query:string; city:string; commune:string; searchedAt:string; resultCount:number; braveRequests:number; googleRequests:number; };
+const SEARCH_HISTORY_KEY = "pixly-scout-search-history-v1";
+function searchHistoryKey(query:string, city:string, commune:string) { return [query.trim().toLowerCase(), city.trim().toLowerCase(), commune.trim().toLowerCase()].join("|"); }
+function safeFileSlug(value:string) { return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0,70) || "busqueda"; }
 const cityCommunes: Record<string, string[]> = {
-  "Santiago": ["Santiago", "Alhué", "Buin", "Calera de Tango", "Cerrillos", "Cerro Navia", "Colina", "Conchalí", "Curacaví", "El Bosque", "El Monte", "Estación Central", "Huechuraba", "Independencia", "Isla de Maipo", "La Cisterna", "La Florida", "La Granja", "La Pintana", "La Reina", "Lampa", "Las Condes", "Lo Barnechea", "Lo Espejo", "Lo Prado", "Macul", "Maipú", "María Pinto", "Melipilla", "Ñuñoa", "Padre Hurtado", "Paine", "Pedro Aguirre Cerda", "Peñaflor", "Peñalolén", "Pirque", "Providencia", "Pudahuel", "Puente Alto", "Quilicura", "Quinta Normal", "Recoleta", "Renca", "San Bernardo", "San Joaquín", "San José de Maipo", "San Miguel", "San Pedro", "San Ramón", "Talagante", "Tiltil", "Vitacura"],
+  "Santiago": ["Santiago Centro", "Alhué", "Buin", "Calera de Tango", "Cerrillos", "Cerro Navia", "Colina", "Conchalí", "Curacaví", "El Bosque", "El Monte", "Estación Central", "Huechuraba", "Independencia", "Isla de Maipo", "La Cisterna", "La Florida", "La Granja", "La Pintana", "La Reina", "Lampa", "Las Condes", "Lo Barnechea", "Lo Espejo", "Lo Prado", "Macul", "Maipú", "María Pinto", "Melipilla", "Ñuñoa", "Padre Hurtado", "Paine", "Pedro Aguirre Cerda", "Peñaflor", "Peñalolén", "Pirque", "Providencia", "Pudahuel", "Puente Alto", "Quilicura", "Quinta Normal", "Recoleta", "Renca", "San Bernardo", "San Joaquín", "San José de Maipo", "San Miguel", "San Pedro", "San Ramón", "Talagante", "Tiltil", "Vitacura"],
   "Gran Valparaíso": ["Valparaíso", "Viña del Mar", "Concón", "Quilpué", "Villa Alemana"],
   "Gran Concepción": ["Concepción", "Talcahuano", "Hualpén", "Chiguayante", "San Pedro de la Paz", "Coronel", "Lota", "Penco", "Tomé"],
   "La Serena–Coquimbo": ["La Serena", "Coquimbo"],
@@ -355,7 +361,11 @@ export default function LeadIntelligence() {
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
   const [usage, setUsage] = useState({google:0,brave:0});
   const [nextPageToken, setNextPageToken] = useState<string | null>(null);
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const batchController = useRef<AbortController | null>(null);
+  const currentSearchKey = searchHistoryKey(query, city, commune);
+  const alreadySearched = searchHistory.some((entry) => searchHistoryKey(entry.query, entry.city, entry.commune) === currentSearchKey);
   const filtered = useMemo(
     () =>
       items.filter(
@@ -379,6 +389,7 @@ export default function LeadIntelligence() {
   ).length;
 
   useEffect(() => {
+    try { const raw=window.localStorage.getItem(SEARCH_HISTORY_KEY); if(raw) setSearchHistory(JSON.parse(raw)); } catch {}
     const scoutTimer = window.setTimeout(() => setShowScout(true), 1700);
     const leaveTimer = window.setTimeout(() => setIntroLeaving(true), 3000);
     const finishTimer = window.setTimeout(() => setIntroVisible(false), 3500);
@@ -389,7 +400,10 @@ export default function LeadIntelligence() {
     };
   }, []);
 
-  async function search() {
+  function persistSearchHistory(next:SearchHistoryEntry[]) { setSearchHistory(next); try { window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next.slice(0,100))); } catch {} }
+  async function search(force=false) {
+    if (!query.trim() || !city || !commune) return;
+    if (!force && alreadySearched) { setHistoryOpen(true); setNotice("Esta combinación de nicho + ciudad + comuna ya fue buscada. Revisa el Historial antes de volver a gastar una búsqueda."); return; }
     setLoading(true);
     try {
       const location = commune || city;
@@ -403,6 +417,8 @@ export default function LeadIntelligence() {
       setNextPageToken(data.nextPageToken || null);
       setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));
       setSource(data.mode || "live");
+      const historyEntry:SearchHistoryEntry={id:Date.now().toString(),query:query.trim(),city,commune,searchedAt:new Date().toISOString(),resultCount:data.prospects?.length||0,braveRequests:data.usage?.brave||0,googleRequests:data.usage?.google||0};
+      persistSearchHistory([historyEntry,...searchHistory.filter((entry)=>searchHistoryKey(entry.query,entry.city,entry.commune)!==currentSearchKey)]);
       setNotice(data.notice || (data.prospects?.length ? "" : "No se encontraron empresas que cumplan el perfil Pixly."));
     } finally {
       setLoading(false);
@@ -484,6 +500,10 @@ export default function LeadIntelligence() {
     XLSX.writeFile(book, `pixly-scout-${new Date().toISOString().slice(0,10)}.xlsx`);
   }
 
+  function loadHistoryEntry(entry:SearchHistoryEntry){setQuery(entry.query);setCity(entry.city);setCommune(entry.commune);setHistoryOpen(false);setNotice("Búsqueda cargada desde el historial. Pulsa Buscar empresas para repetirla.");}
+  function deleteHistoryEntry(id:string){persistSearchHistory(searchHistory.filter((entry)=>entry.id!==id));}
+  function clearSearchHistory(){persistSearchHistory([]);}
+  async function repeatHistoryEntry(entry:SearchHistoryEntry){setQuery(entry.query);setCity(entry.city);setCommune(entry.commune);setHistoryOpen(false);setLoading(true);try{const location=entry.commune||entry.city;const r=await fetch(`/api/search?q=${encodeURIComponent(entry.query)}&city=${encodeURIComponent(location)}`);const data:any=await r.json();if(!r.ok)throw new Error(data.error||"No fue posible repetir la búsqueda.");setItems(data.prospects||[]);setSelected(data.prospects?.[0]||null);setSelectedIds(new Set());setNextPageToken(data.nextPageToken||null);setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));setSource(data.mode||"live");const repeated={...entry,id:Date.now().toString(),searchedAt:new Date().toISOString(),resultCount:data.prospects?.length||0,braveRequests:data.usage?.brave||0,googleRequests:data.usage?.google||0};persistSearchHistory([repeated,...searchHistory.filter((item)=>searchHistoryKey(item.query,item.city,item.commune)!==searchHistoryKey(entry.query,entry.city,entry.commune))]);setNotice(data.notice||"Búsqueda repetida correctamente.");}catch(error:any){setNotice(error.message||"No fue posible repetir la búsqueda.");}finally{setLoading(false);}}
   async function downloadPdf() {
     setNotice("Generando reporte PDF...");
     try {
@@ -671,7 +691,7 @@ export default function LeadIntelligence() {
         pdf.text(`Pixly Scout · Página ${page} de ${totalPages}`, pageWidth - marginX, pageHeight - 7, { align: "right" });
       }
 
-      const filename = `pixly-scout-${new Date().toISOString().slice(0, 10)}.pdf`;
+      const filename = `pixly-scout-${safeFileSlug(query)}-${safeFileSlug(commune || city)}-${new Date().toISOString().slice(0, 10)}.pdf`;
       const blob = pdf.output("blob");
       const downloadUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -845,7 +865,8 @@ export default function LeadIntelligence() {
               <span className="mr-1.5 size-1.5 rounded-full bg-current" />
               {source === "live" ? "Datos en vivo" : source === "saved" ? "Base guardada" : source === "idle" ? "Sin búsqueda" : "Modo demostración"}
             </Badge>
-            <Button size="sm" variant="outline" className="hidden md:flex" onClick={loadSaved}><Database/>Guardados</Button>
+            <Button size="sm" variant="outline" className="hidden md:flex" onClick={()=>setHistoryOpen(true)}><History/>Historial</Button>
+            <Button size="sm" variant="outline" className="hidden lg:flex" onClick={loadSaved}><Database/>Guardados</Button>
             <Button
               size="sm"
               className="hidden sm:flex"
@@ -874,6 +895,7 @@ export default function LeadIntelligence() {
             Filtra capacidad comercial, necesidad digital y contactabilidad. Umbral mínimo estimado: $300.000 CLP mensuales.
           </p>
         </div>
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-cyan-400/10 bg-cyan-400/[.03] px-4 py-2 text-xs"><div className="flex items-center gap-2 text-muted-foreground"><History className="size-4 text-cyan-300"/><span>{searchHistory.length} búsquedas registradas en este navegador.</span>{alreadySearched&&<Badge variant="outline" className="border-amber-300/30 text-amber-300">Esta búsqueda ya existe</Badge>}</div><Button size="sm" variant="ghost" onClick={()=>setHistoryOpen(true)}>Ver historial</Button></div>
         <div className="grid gap-3 rounded-2xl border bg-card/80 p-3 shadow-2xl shadow-black/20 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_150px_auto_auto]">
           <label className="relative">
             <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
@@ -1189,6 +1211,8 @@ export default function LeadIntelligence() {
           </div>
         )}
       </section>
+
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto border-[#343654] bg-[#0f1020]"><DialogHeader><DialogTitle className="flex items-center gap-2"><History className="size-5 text-cyan-300"/>Historial de búsquedas</DialogTitle></DialogHeader><div className="space-y-3"><div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[.03] p-3 text-sm text-muted-foreground">Se registra nicho + ciudad + comuna para evitar repetir búsquedas por accidente. Se guarda localmente y no consume API.</div>{!searchHistory.length?<div className="rounded-xl border p-6 text-center text-sm text-muted-foreground">Todavía no hay búsquedas.</div>:searchHistory.map((entry)=><div key={entry.id} className="rounded-xl border p-4"><div className="flex flex-col gap-3 md:flex-row md:justify-between"><div><div className="font-semibold">{entry.query}</div><div className="text-sm text-muted-foreground">{entry.city} · {entry.commune}</div><div className="mt-1 text-xs text-muted-foreground">{new Date(entry.searchedAt).toLocaleString("es-CL")} · {entry.resultCount} resultados · Brave {entry.braveRequests} · Google {entry.googleRequests}</div></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>loadHistoryEntry(entry)}><RotateCcw/>Cargar</Button><Button size="sm" onClick={()=>repeatHistoryEntry(entry)}><Search/>Repetir</Button><Button size="icon-sm" variant="ghost" onClick={()=>deleteHistoryEntry(entry.id)}><Trash2/></Button></div></div></div>)}{!!searchHistory.length&&<div className="flex justify-end"><Button size="sm" variant="ghost" className="text-pink-400" onClick={clearSearchHistory}><Trash2/>Borrar historial</Button></div>}</div></DialogContent></Dialog>
 
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto border-[#343654] bg-[#0f1020]">
