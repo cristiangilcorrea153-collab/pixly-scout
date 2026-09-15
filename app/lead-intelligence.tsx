@@ -410,7 +410,12 @@ export default function LeadIntelligence() {
       const r = await fetch(
         `/api/search?q=${encodeURIComponent(query)}&city=${encodeURIComponent(location)}`,
       );
-      const data: any = await r.json();
+      const raw = await r.text();
+      let data: any = {};
+      try { data = raw ? JSON.parse(raw) : {}; } catch {
+        throw new Error(`El servidor devolvió una respuesta no válida (HTTP ${r.status}). Revisa el deploy de Netlify y vuelve a intentar.`);
+      }
+      if (!r.ok) throw new Error(data.error || `La búsqueda falló (HTTP ${r.status}).`);
       setItems(data.prospects || []);
       setSelected(data.prospects?.[0] || null);
       setSelectedIds(new Set());
@@ -431,7 +436,9 @@ export default function LeadIntelligence() {
     try {
       const location = commune || city;
       const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&city=${encodeURIComponent(location)}&pageToken=${encodeURIComponent(nextPageToken)}`);
-      const data: any = await r.json();
+      const raw = await r.text();
+      let data: any = {};
+      try { data = raw ? JSON.parse(raw) : {}; } catch { throw new Error(`El servidor devolvió una respuesta no válida (HTTP ${r.status}).`); }
       if (!r.ok) throw new Error(data.error || "No fue posible cargar más empresas.");
       setItems((current) => {
         const merged = [...new Map([...current, ...(data.prospects || [])].map((item) => [item.placeId, item])).values()].sort((a,b)=>b.score-a.score);
