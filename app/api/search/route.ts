@@ -29,7 +29,9 @@ export async function GET(request:NextRequest){
   if(provider!=="google" && braveKey){
     if(pageToken)return NextResponse.json({mode:"live",prospects:[],nextPageToken:null,usage:{google:0,brave:0},notice:"Brave Place Search no usa paginación aquí. Ejecuta otra variante de búsqueda para descubrir más empresas."});
 
-    const cacheKey=`place:${q.toLowerCase()}|${city.toLowerCase()}|cl|100`;
+    // Version the key so previously cached empty/partial discovery cannot hide
+    // a fresh Brave search after a deployment or logic change.
+    const cacheKey=`place:v2:${q.toLowerCase()}|${city.toLowerCase()}|cl|100`;
     const cached=await getCache<any>(cacheKey);
     if(cached)return NextResponse.json({...cached,usage:{google:0,brave:0},notice:`Resultados reutilizados desde caché. ${cached.prospects?.length||0} empresas disponibles sin nueva consulta Brave.`});
 
@@ -50,13 +52,17 @@ export async function GET(request:NextRequest){
       return `brave-${raw.slice(0,180)}`;
     };
     const profileUrl=(p:any,pattern:RegExp)=>Array.isArray(p.profiles)?p.profiles.find((profile:any)=>pattern.test(String(profile?.url||"")))?.url:undefined;
+    // Do not discard businesses at discovery time based on estimated capacity.
+    // Capacity remains a scoring signal; the UI's rating/filtering should decide
+    // which prospects are visible. This prevents valid local results from
+    // becoming an apparent "0 empresas" response.
     const baseProspects=results.map((p:any)=>{
       const rating=Number(p.rating?.ratingValue||0),reviews=Number(p.rating?.reviewCount||0),website=typeof p.url==="string"&&/^https?:\/\//i.test(p.url)?p.url:undefined;
       const phone=p.contact?.telephone,email=p.contact?.email,address=p.postal_address?.displayAddress||"",category=Array.isArray(p.categories)&&p.categories.length?p.categories[0]:q;
       const capacityScore=Math.min(100,(reviews>=250?40:reviews>=100?34:reviews>=50?26:reviews>=25?16:6)+(rating>=4.5?20:rating>=4.1?15:8)+(website?15:0)+(p.price_range==="$$$$"?20:p.price_range==="$$$"?16:p.price_range==="$$"?12:4));
       const prospect:any={placeId:stableId(p),sourcePlaceId:p.id,name:p.title||"Empresa",category,address,city:p.postal_address?.addressLocality||city,latitude:Array.isArray(p.coordinates)?p.coordinates[0]:undefined,longitude:Array.isArray(p.coordinates)?p.coordinates[1]:undefined,rating,reviews,priceLevel:p.price_range,phone,email,website,linkedin:profileUrl(p,/linkedin\.com\/company\//i),instagram:profileUrl(p,/instagram\.com\//i),facebook:profileUrl(p,/facebook\.com\//i),mapsUrl:p.provider_url,capacityScore,estimatedBudget:"Desde $300.000 CLP/mes",recommendedService:capacityScore>=82?"Pixly Plus · USD 1.697":"Pixly Founder · USD 1.147",reason:website?`Negocio consolidado con ${reviews} reseñas; se auditará el sitio directamente sin consumir búsquedas web Brave.`:`Negocio activo con ${reviews} reseñas. Se priorizará encontrar datos de contacto sin búsquedas web innecesarias.`,status:"nuevo",source:"Brave Place Search",contactConfidence:(phone||email)?"alta":"media"};
       return {...prospect,...definitiveScores(prospect),...buildRecommendations(`${q} ${category}`,prospect)};
-    }).filter((p:any)=>p.capacityScore>=60);
+    });
 
     const prospects:any[]=[]; let audited=0;
     for(let index=0;index<baseProspects.length;index+=6){
@@ -75,7 +81,11 @@ export async function GET(request:NextRequest){
     }
     prospects.sort((a:any,b:any)=>b.score-a.score);
     const result={mode:"live",prospects,nextPageToken:null,usage:{google:0,brave:1},notice:`Brave devolvió ${results.length} resultados en 1 búsqueda. Se auditaron ${audited} sitios directamente; WhatsApp se busca primero en el sitio oficial sin consumir otra API.`};
-    await setCache(cacheKey,{...result,usage:{google:0,brave:0}},1000*60*60*12);
+    // Never cache an empty discovery. A temporary provider/index miss must not
+    // become a 12-hour "0 empresas" result for the same query.
+    if(prospects.length>0){
+      await setCache(cacheKey,{...result,usage:{google:0,brave:0}},1000*60*60*12);
+    }
     return NextResponse.json(result);
   }
 
