@@ -4,6 +4,26 @@ import { useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ScoutMap } from "@/components/scout-map";
 
+// Run before React effects in LeadIntelligence read the old browser history.
+// Previous versions could record a 0-result Brave attempt and then block the
+// same query forever via the client-side "already searched" guard.
+if (typeof window !== "undefined") {
+  try {
+    const key = "pixly-scout-search-history-v1";
+    const raw = window.localStorage.getItem(key);
+    if (raw) {
+      const entries = JSON.parse(raw);
+      if (
+        Array.isArray(entries) &&
+        entries.length > 0 &&
+        entries.every((entry: any) => Number(entry?.resultCount || 0) === 0)
+      ) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {}
+}
+
 type Prospect = {
   placeId: string;
   name: string;
@@ -17,21 +37,6 @@ type Prospect = {
 
 export function ScoutMapEnhancer() {
   useEffect(() => {
-    // The old search guard stored searches in browser localStorage. Some of
-    // those entries were created while Brave discovery was returning 0 due to
-    // the previous cache logic, so they must not block the first fresh search
-    // after this fix. Preserve legitimate non-empty history entries.
-    try {
-      const key = "pixly-scout-search-history-v1";
-      const raw = window.localStorage.getItem(key);
-      if (raw) {
-        const entries = JSON.parse(raw);
-        if (Array.isArray(entries) && entries.length > 0 && entries.every((entry: any) => Number(entry?.resultCount || 0) === 0)) {
-          window.localStorage.removeItem(key);
-        }
-      }
-    } catch {}
-
     const state = ((window as any).__pixlyScoutMapState ||= {
       prospects: [] as Prospect[],
       selectedPlaceId: null as string | null,
