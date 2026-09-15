@@ -1,0 +1,56 @@
+name: Integrate real scout map
+on:
+  workflow_dispatch:
+  push:
+    branches: ["optimizacion-brave-volumen-2026-09"]
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: optimizacion-brave-volumen-2026-09
+          fetch-depth: 0
+      - name: Patch map UI
+        shell: python
+        run: |
+          from pathlib import Path
+          p=Path("app/lead-intelligence.tsx")
+          s=p.read_text()
+          import_line='import { Textarea } from "@/components/ui/textarea";'
+          new_import=import_line+'\nimport { ScoutMap } from "@/components/scout-map";'
+          if 'from "@/components/scout-map"' not in s:
+              s=s.replace(import_line,new_import,1)
+          marker='''                <div className="absolute bottom-4 left-4 rounded-xl border bg-[#080812]/90 px-3 py-2 text-xs text-muted-foreground">
+                  <MapPin className="mr-1 inline size-3" />
+                  Representación de ubicación · abre Google Maps desde cada
+                  ficha
+                </div>'''
+          replacement='''                <div className="absolute inset-0 z-0">
+                  <ScoutMap
+                    prospects={items}
+                    selectedPlaceId={selected?.placeId ?? null}
+                    onSelect={(placeId) => {
+                      const prospect = items.find((item) => item.placeId === placeId);
+                      if (prospect) setSelected(prospect);
+                    }}
+                  />
+                </div>
+                <div className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-xl border bg-[#080812]/90 px-3 py-2 text-xs text-muted-foreground">
+                  <MapPin className="mr-1 inline size-3" />
+                  Mapa real · selecciona un punto para ver la empresa
+                </div>'''
+          if marker not in s:
+              raise SystemExit('MAP_MARKER_NOT_FOUND')
+          s=s.replace(marker,replacement,1)
+          p.write_text(s)
+      - name: Commit patch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/lead-intelligence.tsx
+          git commit -m "feat: mostrar mapa real en resultados de Scout" || exit 0
+          git push origin optimizacion-brave-volumen-2026-09
