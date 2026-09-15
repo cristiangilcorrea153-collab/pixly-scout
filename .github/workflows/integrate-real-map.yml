@@ -21,23 +21,24 @@ jobs:
           s = p.read_text()
           if 'from "@/components/scout-map"' not in s:
               s = s.replace('import { Textarea } from "@/components/ui/textarea";', 'import { Textarea } from "@/components/ui/textarea";\nimport { ScoutMap } from "@/components/scout-map";', 1)
-          pattern = re.compile(r'''                <div className="map-grid relative min-h-\[420px\] overflow-hidden bg-\[#0b1220\]">.*?                </div>\n              <div className="border-l p-4">''', re.S)
-          replacement = '''                <div className="relative min-h-[420px] overflow-hidden bg-[#07101c]">
-                  <ScoutMap
-                    prospects={filtered}
-                    selectedPlaceId={selected?.placeId ?? null}
-                    onSelect={(placeId) => {
-                      const prospect = filtered.find((item) => item.placeId === placeId);
-                      if (prospect) { setSelected(prospect); setDetailOpen(true); }
-                    }}
-                  />
-                </div>
-              <div className="border-l p-4">'''
-          s2, n = pattern.subn(replacement, s, count=1)
-          if n != 1:
-              raise SystemExit(f"MAP_BLOCK_NOT_FOUND:{n}")
-          p.write_text(s2)
-      - name: Commit and remove temporary workflow
+          start = s.find('              <div className="map-grid relative min-h-[420px] overflow-hidden bg-[#0b1220]">')
+          end = s.find('              <div className="border-l p-4">', start)
+          if start < 0 or end < 0:
+              raise SystemExit(f"MAP_BLOCK_NOT_FOUND start={start} end={end}")
+          replacement = '''              <div className="relative min-h-[420px] overflow-hidden bg-[#07101c]">
+                <ScoutMap
+                  prospects={filtered}
+                  selectedPlaceId={selected?.placeId ?? null}
+                  onSelect={(placeId) => {
+                    const prospect = filtered.find((item) => item.placeId === placeId);
+                    if (prospect) { setSelected(prospect); setDetailOpen(true); }
+                  }}
+                />
+              </div>
+'''
+          s = s[:start] + replacement + s[end:]
+          p.write_text(s)
+      - name: Commit patch and remove workflow
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
