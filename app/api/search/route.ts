@@ -28,9 +28,16 @@ export async function GET(request:NextRequest){
   if(provider!=="google" && braveKey){
     if(pageToken)return NextResponse.json({mode:"live",prospects:[],nextPageToken:null,usage:{google:0,brave:0},notice:"Brave Place Search no usa paginación aquí. Ejecuta otra variante de búsqueda para descubrir más empresas."});
 
-    const cacheKey=`place:v3:${q.toLowerCase()}|${city.toLowerCase()}|cl|100`;
+    // v4 intentionally invalidates the previous cache generation. The older
+    // cache could contain Brave ratings as zero, which made the UI's 4.0+ filter
+    // hide every row even though the API had found valid businesses.
+    const cacheKey=`place:v4:${q.toLowerCase()}|${city.toLowerCase()}|cl|100`;
     const cached=await getCache<any>(cacheKey);
-    if(cached)return NextResponse.json({...cached,usage:{google:0,brave:0},notice:`Resultados reutilizados desde caché. ${cached.prospects?.length||0} empresas disponibles sin nueva consulta Brave.`});
+    if(cached){
+      const cachedProspects=Array.isArray(cached.prospects)?cached.prospects:[];
+      const hasUsableRatings=cachedProspects.some((p:any)=>Number(p?.rating)>0);
+      if(hasUsableRatings)return NextResponse.json({...cached,usage:{google:0,brave:0},notice:`Resultados reutilizados desde caché. ${cachedProspects.length} empresas disponibles sin nueva consulta Brave.`});
+    }
 
     const params=new URLSearchParams({q,location:`${city} Chile`,country:"CL",search_lang:"es",ui_lang:"es-CL",units:"metric",count:"100"});
     const controller=new AbortController();
