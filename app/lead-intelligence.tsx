@@ -943,7 +943,7 @@ export default function LeadIntelligence() {
               <SelectItem value="4.5">4,5 o más</SelectItem>
             </SelectContent>
           </Select>
-          <Button onClick={search} disabled={loading || !query.trim() || !city || !commune} className="h-10 px-6">
+          <Button onClick={() => search()} disabled={loading || !query.trim() || !city || !commune} className="h-10 px-6">
             {loading ? <Loader2 className="animate-spin" /> : <Target />}Buscar
             empresas
           </Button>
