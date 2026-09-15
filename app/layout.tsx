@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ScoutMapEnhancer } from "@/components/scout-map-enhancer";
 
 export const metadata: Metadata = {
   title: "Pixly Scout",
@@ -18,7 +19,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {children}
+        <ScoutMapEnhancer />
+      </body>
     </html>
   );
 }
