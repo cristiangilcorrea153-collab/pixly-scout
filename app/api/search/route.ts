@@ -59,6 +59,61 @@ function braveReviews(p: any) {
   ) || 0;
 }
 
+function nameTokens(value: any) {
+  return new Set(normalizeMatch(value).split(" ").filter((token) => token.length > 2));
+}
+
+function tokenOverlap(a: any, b: any) {
+  const aa = nameTokens(a);
+  const bb = nameTokens(b);
+  if (!aa.size || !bb.size) return 0;
+  let common = 0;
+  for (const token of aa) if (bb.has(token)) common++;
+  return common / Math.max(aa.size, bb.size);
+}
+
+function coordinatesDistanceKm(a: any, b: any) {
+  const aCoords = Array.isArray(a?.coordinates) ? a.coordinates : [];
+  const bCoords = Array.isArray(b?.coordinates) ? b.coordinates : [];
+  const lat1 = Number(aCoords[0]), lon1 = Number(aCoords[1]);
+  const lat2 = Number(bCoords[0]), lon2 = Number(bCoords[1]);
+  if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return Number.POSITIVE_INFINITY;
+  const toRad = (value: number) => value * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function fuzzyBraveMatch(primary: any, candidate: any) {
+  const primaryName = normalizeMatch(primary.title);
+  const candidateName = normalizeMatch(candidate.title);
+  if (!primaryName || !candidateName) return 0;
+
+  const nameScore = tokenOverlap(primaryName, candidateName);
+  const addressScore = tokenOverlap(
+    primary.postal_address?.displayAddress || primary.postal_address?.streetAddress,
+    candidate.postal_address?.displayAddress || candidate.postal_address?.streetAddress,
+  );
+  const primaryDomain = websiteDomain(primary.url);
+  const candidateDomain = websiteDomain(candidate.url);
+  const domainMatch = primaryDomain && candidateDomain && primaryDomain === candidateDomain;
+  const phoneMatch = normalizePhone(primary.contact?.telephone || primary.contact?.phone) &&
+    normalizePhone(primary.contact?.telephone || primary.contact?.phone) === normalizePhone(candidate.contact?.telephone || candidate.contact?.phone);
+  const distanceKm = coordinatesDistanceKm(primary, candidate);
+  const coordinateMatch = Number.isFinite(distanceKm) && distanceKm <= 0.75;
+  const substringMatch = Math.min(primaryName.length, candidateName.length) >= 8 &&
+    (primaryName.includes(candidateName) || candidateName.includes(primaryName));
+
+  if (phoneMatch) return 1;
+  if (domainMatch) return 1;
+  if (substringMatch && (addressScore >= 0.35 || coordinateMatch)) return 0.95;
+  if (nameScore >= 0.45 && addressScore >= 0.5) return 0.9;
+  if (nameScore >= 0.5 && coordinateMatch) return 0.88;
+  if (nameScore >= 0.65 && (addressScore >= 0.25 || coordinateMatch)) return 0.82;
+  return 0;
+}
+
 function makeBraveProspect(p: any, q: string, city: string) {
   const rating = braveRating(p);
   const reviews = braveReviews(p);
@@ -93,7 +148,6 @@ function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
   const byPhone = new Map<string, any>();
   const byDomain = new Map<string, any>();
   const byNameAddress = new Map<string, any>();
-  const byName = new Map<string, any>();
 
   for (const row of ratedResults) {
     if (!row) continue;
@@ -106,7 +160,6 @@ function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
     if (phone) byPhone.set(phone, row);
     if (domain) byDomain.set(domain, row);
     if (name && address) byNameAddress.set(`${name}|${address}`, row);
-    if (name) byName.set(name, row);
   }
 
   return primary.map((row) => {
@@ -116,12 +169,23 @@ function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
     const name = normalizeMatch(row.title);
     const address = normalizeMatch(row.postal_address?.displayAddress || row.postal_address?.streetAddress);
     const exactKey = name && address ? `${name}|${address}` : "";
-    const match =
+    const exactMatch =
       (id && byId.get(id)) ||
       (phone && byPhone.get(phone)) ||
       (domain && byDomain.get(domain)) ||
-      (exactKey && byNameAddress.get(exactKey)) ||
-      (name && byName.get(name));
+      (exactKey && byNameAddress.get(exactKey));
+
+    let match = exactMatch;
+    if (!match) {
+      let bestScore = 0;
+      for (const candidate of ratedResults) {
+        const score = fuzzyBraveMatch(row, candidate);
+        if (score > bestScore) {
+          bestScore = score;
+          match = candidate;
+        }
+      }
+    }
 
     if (!match || braveRating(match) <= 0) return row;
     return {
@@ -275,7 +339,7 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v9:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v10:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
