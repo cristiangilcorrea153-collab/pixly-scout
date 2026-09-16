@@ -23,6 +23,20 @@ if (!source.includes("prospectingMode")) {
     '    setQuery("");\n    setCity("");',
     '    setQuery("");\n    setProspectingMode("local");\n    setCity("");',
   );
-
-  fs.writeFileSync(path, source);
 }
+
+if (!source.includes('from "@/components/b2b-prospecting"')) {
+  source = source.replace(
+    'import { Textarea } from "@/components/ui/textarea";\n',
+    'import { Textarea } from "@/components/ui/textarea";\nimport B2BProspecting from "@/components/b2b-prospecting";\n',
+  );
+}
+
+if (!source.includes("<B2BProspecting prospects={items} />")) {
+  const marker = '<section className="mx-auto max-w-[1600px] px-4 py-5 lg:px-7">';
+  if (!source.includes(marker)) throw new Error("No se encontró la sección principal de Scout para insertar B2B.");
+  source = source.replace(marker, `${marker}\n        <B2BProspecting prospects={items} />`);
+}
+
+fs.writeFileSync(path, source);
+console.log("Pixly Scout: B2B mode and real filters patch applied");
