@@ -50,10 +50,11 @@ function makeBraveProspect(p: any, q: string, city: string) {
   return { ...base, ...definitiveScores(base), ...buildRecommendations(`${q} ${category}`, base) };
 }
 
-async function auditProspects(rows: any[]) {
+async function auditProspects(rows: any[], limit = rows.length) {
   const output: any[] = [];
-  for (let i = 0; i < rows.length; i += 6) {
-    const batch = await Promise.all(rows.slice(i, i + 6).map(async (prospect) => {
+  const rowsToAudit = rows.slice(0, limit);
+  for (let i = 0; i < rowsToAudit.length; i += 6) {
+    const batch = await Promise.all(rowsToAudit.slice(i, i + 6).map(async (prospect) => {
       if (!prospect.website) return prospect;
       try {
         const site = await analyzeWebsite(prospect.website);
@@ -105,9 +106,10 @@ export async function GET(request: NextRequest) {
       try { data = await parseProviderJson(response, "Brave Place Search"); }
       catch (error: any) { console.error("Brave Place Search parse error", error); return errorResponse(error?.message || "Brave Place Search devolvió una respuesta inválida."); }
       if (!response.ok) return errorResponse(`Brave Place Search respondió HTTP ${response.status}. Revisa la clave, el plan Search y la cuota.`);
-      const results = Array.isArray(data.results) ? data.results : [];
-      const prospects = await auditProspects(results.map((p: any) => makeBraveProspect(p, q, city)));
-      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Se auditaron los sitios disponibles directamente.` };
+      const baseProspects = resultsToProspects(data.results, q, city);
+      const auditedProspects = await auditProspects(baseProspects, 6);
+      const prospects = [...auditedProspects, ...baseProspects.slice(6)];
+      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Se auditaron hasta 6 sitios para evitar tiempos de espera.` };
       if (prospects.length) await setCache(cacheKey, { ...result, usage: { google: 0, brave: 0 } }, 1000 * 60 * 60 * 12);
       return NextResponse.json(result);
     } catch (error: any) {
@@ -133,10 +135,16 @@ export async function GET(request: NextRequest) {
       const base: any = { placeId: p.id, name: p.displayName?.text || "Empresa", category: p.primaryTypeDisplayName?.text || p.types?.[0]?.replaceAll("_", " ") || q, address: p.formattedAddress || "", city, latitude: p.location?.latitude, longitude: p.location?.longitude, rating, reviews, phone: p.internationalPhoneNumber || p.nationalPhoneNumber, website: p.websiteUri, mapsUrl: p.googleMapsUri, capacityScore: Math.min(100, (reviews >= 100 ? 34 : reviews >= 25 ? 20 : 8) + (rating >= 4.5 ? 20 : rating >= 4.1 ? 15 : 8) + (p.websiteUri ? 15 : 0) + 10), estimatedBudget: "Desde $300.000 CLP/mes", recommendedService: "Pixly Founder · USD 1.147", reason: "Resultado obtenido desde Google Places.", status: "nuevo", source: "Google Places", contactConfidence: "media" };
       return { ...base, ...definitiveScores(base), ...buildRecommendations(`${q} ${base.category}`, base) };
     });
-    const prospects = await auditProspects(baseProspects);
-    return NextResponse.json({ mode: "live", prospects, nextPageToken: data.nextPageToken || null, usage: { google: 1, brave: 0 }, notice: `Google Places devolvió ${prospects.length} empresas.` });
+    const auditedProspects = await auditProspects(baseProspects, 6);
+    const prospects = [...auditedProspects, ...baseProspects.slice(6)];
+    return NextResponse.json({ mode: "live", prospects, nextPageToken: data.nextPageToken || null, usage: { google: 1, brave: 0 }, notice: `Google Places devolvió ${prospects.length} empresas. Se auditaron hasta 6 sitios para evitar tiempos de espera.` });
   } catch (error) {
     console.error("Google Places request failed", error);
     return errorResponse("No fue posible conectar con Google Places.");
   }
+}
+
+function resultsToProspects(results: any, q: string, city: string) {
+  const rows = Array.isArray(results) ? results : [];
+  return rows.map((p: any) => makeBraveProspect(p, q, city));
 }
