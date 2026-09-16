@@ -381,7 +381,7 @@ export default function LeadIntelligence() {
           (advancedFilter === "todos" ||
             (advancedFilter === "sin-web" && !p.website) ||
             (advancedFilter === "sin-whatsapp" && !p.whatsapp) ||
-            (advancedFilter === "reputacion-brecha" && p.rating >= 4.3 && (p.needScore || 0) >= 65) ||
+            (advancedFilter === "reputacion-brecha" && Number(p.rating) >= 4.3 && (p.needScore || 0) >= 65) ||
             (advancedFilter === "intelligence" && !!p.intelligenceServices?.length) ||
             (advancedFilter === "pixly" && !!p.pixlyServices?.length) ||
             (advancedFilter === "aloja" && !!p.alojaServices?.length)),
