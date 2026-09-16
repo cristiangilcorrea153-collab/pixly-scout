@@ -21,6 +21,13 @@ const profileUrl = (p: any, pattern: RegExp) => Array.isArray(p.profiles)
   ? p.profiles.find((profile: any) => pattern.test(String(profile?.url || "")))?.url
   : undefined;
 
+const normalizeMatch = (value: any) => String(value || "")
+  .toLowerCase()
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-z0-9]+/g, " ")
+  .trim();
+
 function makeBraveProspect(p: any, q: string, city: string) {
   const rating = Number(p.rating?.ratingValue ?? p.rating?.value ?? p.rating ?? 0) || 0;
   const reviews = Number(p.rating?.reviewCount ?? p.rating?.numberOfReviews ?? p.reviewCount ?? p.userRatingCount ?? 0) || 0;
@@ -56,6 +63,7 @@ async function enrichBraveResults(results: any, braveKey: string) {
   if (!ids.length) return rows;
 
   const detailsById = new Map<string, any>();
+  const detailsByNameAddress = new Map<string, any>();
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += 20) chunks.push(ids.slice(i, i + 20));
 
@@ -74,7 +82,11 @@ async function enrichBraveResults(results: any, braveKey: string) {
       }
       const data = await parseProviderJson(response, "Brave Local POIs");
       for (const detail of Array.isArray(data.results) ? data.results : []) {
-        if (detail?.id) detailsById.set(String(detail.id), detail);
+        if (!detail) continue;
+        const detailId = String(detail.id || "");
+        if (detailId) detailsById.set(detailId, detail);
+        const detailKey = `${normalizeMatch(detail.title)}|${normalizeMatch(detail.postal_address?.displayAddress || detail.postal_address?.streetAddress)}`;
+        if (detailKey !== "|") detailsByNameAddress.set(detailKey, detail);
       }
     } catch (error) {
       console.warn("Pixly Scout: Brave Local POIs enrichment skipped", error);
@@ -84,7 +96,8 @@ async function enrichBraveResults(results: any, braveKey: string) {
   }));
 
   return rows.map((row: any) => {
-    const detail = detailsById.get(String(row?.id || ""));
+    const rowKey = `${normalizeMatch(row?.title)}|${normalizeMatch(row?.postal_address?.displayAddress || row?.postal_address?.streetAddress)}`;
+    const detail = detailsById.get(String(row?.id || "")) || detailsByNameAddress.get(rowKey);
     if (!detail) return row;
     return {
       ...row,
@@ -139,7 +152,7 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v6:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v7:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
@@ -158,7 +171,8 @@ export async function GET(request: NextRequest) {
       const baseProspects = resultsToProspects(enrichedResults, q, city);
       const auditedProspects = await auditProspects(baseProspects, 6);
       const prospects = [...auditedProspects, ...baseProspects.slice(6)];
-      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Se enriquecieron datos de rating y se auditaron hasta 6 sitios para evitar tiempos de espera.` };
+      const ratedCount = prospects.filter((prospect) => Number(prospect.rating || 0) > 0).length;
+      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados; se auditaron hasta 6 sitios para evitar tiempos de espera.` };
       if (prospects.length) await setCache(cacheKey, { ...result, usage: { google: 0, brave: 0 } }, 1000 * 60 * 60 * 12);
       return NextResponse.json(result);
     } catch (error: any) {
