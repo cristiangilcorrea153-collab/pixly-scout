@@ -9,6 +9,8 @@ function filterProspectsToRequestedLocation(rows: any[], requestedLocation: stri
   };
   const accepted = aliases[requested] || [requested];
   const withLocationText = rows.filter((row: any) => Boolean(normalizeMatch(row.city) || normalizeMatch(row.address)));
+  if (!withLocationText.length) return { rows, removed: 0 };
+
   const filtered = rows.filter((row: any) => {
     const city = normalizeMatch(row.city);
     const address = normalizeMatch(row.address);
@@ -16,8 +18,5 @@ function filterProspectsToRequestedLocation(rows: any[], requestedLocation: stri
     return accepted.some((token) => token && haystack.includes(token));
   });
 
-  // If the provider exposes no locality/address at all, keep the provider results rather than inventing a geographic rejection.
-  if (!withLocationText.length) return { rows, removed: 0 };
   return { rows: filtered, removed: Math.max(0, rows.length - filtered.length) };
 }
-
