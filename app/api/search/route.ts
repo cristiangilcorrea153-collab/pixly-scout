@@ -282,20 +282,42 @@ async function searchBraveWithRatingFallback(braveKey: string, q: string, city: 
   const primaryCoverage = enrichedPrimary.length ? primaryRatedCount / enrichedPrimary.length : 0;
 
   if (primaryCoverage >= RATING_COVERAGE_THRESHOLD) {
-    return { results: enrichedPrimary, fallbackUsed: false, primaryRatedCount, finalRatedCount: primaryRatedCount };
+    return {
+      results: enrichedPrimary,
+      fallbackUsed: false,
+      primaryRatedCount,
+      fallbackRatedCount: 0,
+      matchedRatedCount: 0,
+      finalRatedCount: primaryRatedCount,
+    };
   }
 
   const fallbackQuery = city.toLowerCase() === "santiago" ? q : `${q} ${city}`;
   const fallback = await searchBravePlaces(braveKey, fallbackQuery, "Santiago");
   const enrichedFallback = await enrichBraveResults(fallback, braveKey);
   const ratedFallback = enrichedFallback.filter((row: any) => braveRating(row) > 0);
+  const fallbackRatedCount = ratedFallback.length;
   if (!ratedFallback.length) {
-    return { results: enrichedPrimary, fallbackUsed: false, primaryRatedCount, finalRatedCount: primaryRatedCount };
+    return {
+      results: enrichedPrimary,
+      fallbackUsed: false,
+      primaryRatedCount,
+      fallbackRatedCount,
+      matchedRatedCount: 0,
+      finalRatedCount: primaryRatedCount,
+    };
   }
 
   const merged = mergeBraveRatingData(enrichedPrimary, ratedFallback);
   const finalRatedCount = merged.filter((row: any) => braveRating(row) > 0).length;
-  return { results: merged, fallbackUsed: true, primaryRatedCount, finalRatedCount };
+  return {
+    results: merged,
+    fallbackUsed: true,
+    primaryRatedCount,
+    fallbackRatedCount,
+    matchedRatedCount: Math.max(0, finalRatedCount - primaryRatedCount),
+    finalRatedCount,
+  };
 }
 
 async function auditProspects(rows: any[], limit = rows.length) {
@@ -339,17 +361,18 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v10:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v11:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
     try {
-      const { results, fallbackUsed, primaryRatedCount, finalRatedCount } = await searchBraveWithRatingFallback(braveKey, q, city);
+      const { results, fallbackUsed, primaryRatedCount, fallbackRatedCount, matchedRatedCount, finalRatedCount } = await searchBraveWithRatingFallback(braveKey, q, city);
       const baseProspects = resultsToProspects(results, q, city);
       const auditedProspects = await auditProspects(baseProspects, 6);
       const prospects = [...auditedProspects, ...baseProspects.slice(6)];
       const ratedCount = prospects.filter((prospect) => Number(prospect.rating || 0) > 0).length;
-      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: fallbackUsed ? 2 : 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados${fallbackUsed ? `; cobertura inicial ${primaryRatedCount}/${results.length || prospects.length}, se aplicó búsqueda de respaldo y quedó ${finalRatedCount} con rating` : ""}; se auditaron hasta 6 sitios para evitar tiempos de espera.` };
+      const diagnostic = `Diagnóstico ratings: inicial ${primaryRatedCount}/${results.length || prospects.length}; respaldo ${fallbackRatedCount}; recuperados ${matchedRatedCount}; final ${finalRatedCount}.`;
+      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: fallbackUsed ? 2 : 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados${fallbackUsed ? `; cobertura inicial ${primaryRatedCount}/${results.length || prospects.length}, se aplicó búsqueda de respaldo y quedó ${finalRatedCount} con rating` : ""}. ${diagnostic} Se auditaron hasta 6 sitios para evitar tiempos de espera.` };
       if (prospects.length) await setCache(cacheKey, { ...result, usage: { google: 0, brave: 0 } }, 1000 * 60 * 60 * 12);
       return NextResponse.json(result);
     } catch (error: any) {
@@ -363,7 +386,7 @@ export async function GET(request: NextRequest) {
   if (pageToken) body.pageToken = pageToken;
   try {
     const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
-      method: "POST", headers: { "content-type": "application/json", "X-Goog-Api-Key": googleKey, "X-Goog-FieldMask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.businessStatus,nextPageToken" },
+      method: "POST", headers: { "content-type": "application/json", "X-Goog-Api-Key": googleKey, "X-Goog-FieldMask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.googleMapsUri,businessStatus,nextPageToken" },
       body: JSON.stringify(body)
     });
     let data: any;
