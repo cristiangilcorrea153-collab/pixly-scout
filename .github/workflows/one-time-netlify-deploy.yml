@@ -14,6 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Deploy to Netlify production
-        env:
-          NPM_CONFIG_WORKSPACES: "false"
-        run: npx -y @netlify/mcp@latest --site-id "a02e37bc-0de6-47e0-b7d2-5815f3799537" --proxy-path "https://netlify-mcp.netlify.app/proxy/eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..Uz2-6xAteONe5eF7.t8Ul6-KxRS8i4Zsq4w_5oHM-pv_DgGoa4_sSCixLFmHh_v7tp88LKdlX2WatkFh_ESxcQmZ8KI3bWvA8SS-pwBDk7-kk96f1kuD1jCFUE61to0SBtATCwbJB98UYpW-0WioC3OKnnsjIfOQ8WoarbmG4TW8ctzZ56KBAcvEgBLLE0EiXaYnEuWAtHc2q7yy0ZBOhpgBEZVwG9BdlvQVkLX43nqKDPGztzIlIOzm6yX7gVAUNLAIb0rcIVv3V_8NbIx1i-z0n1sxHPdGViaj3YVRQoS9PpuHIKK0Qb4z76KpbSiatOUQ16CmeUKkIPGhvHeTu_ZTKgqdnSpCk49WdAiJsGX4g956Zu2L3D2B93NA6Rq94WyxGUj_gtK9JFIgV7889H6EG.ydXJLeAE-05EcXs8QbQU5A"
+        run: |
+          TMP_DIR="$(mktemp -d)"
+          cd "$TMP_DIR"
+          npm init -y >/dev/null 2>&1
+          npm install --no-save @netlify/mcp@latest >/dev/null 2>&1
+          cd "$GITHUB_WORKSPACE"
+          "$TMP_DIR/node_modules/.bin/netlify-mcp" --site-id "a02e37bc-0de6-47e0-b7d2-5815f3799537" --proxy-path "https://netlify-mcp.netlify.app/proxy/eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..Uz2-6xAteONe5eF7.t8Ul6-KxRS8i4Zsq4w_5oHM-pv_DgGoa4_sSCixLFmHh_v7tp88LKdlX2WatkFh_ESxcQmZ8KI3bWvA8SS-pwBDk7-kk96f1kuD1jCFUE61to0SBtATCwbJB98UYpW-0WioC3OKnnsjIfOQ8WoarbmG4TW8ctzZ56KBAcvEgBLLE0EiXaYnEuWAtHc2q7yy0ZBOhpgBEZVwG9BdlvQVkLX43nqKDPGztzIlIOzm6yX7gVAUNLAIb0rcIVv3V_8NbIx1i-z0n1sxHPdGViaj3YVRQoS9PpuHIKK0Qb4z76KpbSiatOUQ16CmeUKkIPGhvHeTu_ZTKgqdnSpCk49WdAiJsGX4g956Zu2L3D2B93NA6Rq94WyxGUj_gtK9JFIgV7889H6EG.ydXJLeAE-05EcXs8QbQU5A"
