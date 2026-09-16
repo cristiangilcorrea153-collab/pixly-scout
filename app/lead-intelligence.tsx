@@ -69,7 +69,7 @@ type Prospect = {
   city: string;
   latitude: number;
   longitude: number;
-  rating: number;
+  rating: number | string;
   reviews: number;
   phone?: string;
   email?: string;
@@ -332,6 +332,14 @@ function contactSource(p: Prospect, label: string) {
   return p.contactSources?.[keys[label]];
 }
 
+function ratingLabel(p: Prospect) {
+  return Number(p.rating) > 0 ? `★ ${p.rating}` : "Sin calificación";
+}
+
+function reviewsLabel(p: Prospect) {
+  return Number(p.reviews) > 0 ? `${p.reviews} reseñas` : "Sin reseñas";
+}
+
 export default function LeadIntelligence() {
   useEffect(() => {
     window.history.replaceState(null, "", "/");
@@ -369,7 +377,7 @@ export default function LeadIntelligence() {
       items.filter(
         (p) =>
           (status === "todos" || p.status === status) &&
-          p.rating >= Number(minRating) &&
+          Number(p.rating) >= Number(minRating) &&
           (advancedFilter === "todos" ||
             (advancedFilter === "sin-web" && !p.website) ||
             (advancedFilter === "sin-whatsapp" && !p.whatsapp) ||
@@ -496,7 +504,7 @@ export default function LeadIntelligence() {
       "Guion para correo": emailScript(p),
       Responsable: p.owner ?? "", "Próxima acción": p.nextActionAt ?? "",
       Historial: (p.history || []).map((entry)=>`${entry.at}: ${entry.detail}`).join(" | "),
-      Calificación: p.rating, Reseñas: p.reviews,
+      Calificación: ratingLabel(p), Reseñas: reviewsLabel(p),
       Estado: statuses[p.status] ?? p.status, Motivo: p.reason, Fuente: p.source, Notas: p.notes ?? "",
     }));
     const sheet = XLSX.utils.json_to_sheet(rows);
@@ -651,7 +659,7 @@ export default function LeadIntelligence() {
           bold: true,
           gapAfter: 1,
         });
-        writeText(`${p.category} · ${p.city} · ${p.rating} estrellas · ${p.reviews} reseñas`, {
+        writeText(`${p.category} · ${p.city} · ${ratingLabel(p)} · ${reviewsLabel(p)}`, {
           color: [170, 176, 196],
           size: 9,
           gapAfter: 3,
@@ -1128,10 +1136,10 @@ export default function LeadIntelligence() {
                     </TableCell>
                     <TableCell>
                       <span className="font-medium text-amber-300">
-                        ★ {p.rating}
+                        {ratingLabel(p)}
                       </span>
                       <span className="ml-2 text-xs text-muted-foreground">
-                        {p.reviews} reseñas
+                        {reviewsLabel(p)}
                       </span>
                     </TableCell>
                     <TableCell>
