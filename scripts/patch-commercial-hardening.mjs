@@ -5,9 +5,9 @@ let route = fs.readFileSync(routePath, "utf8");
 
 if (!route.includes("function filterProspectsToRequestedLocation")) {
   const marker = "async function auditProspects(rows: any[], limit = rows.length) {";
-  const helper = `function filterProspectsToRequestedLocation(rows: any[], requestedLocation: string) {\n  const requested = normalizeMatch(requestedLocation);\n  if (!requested || requested === "santiago" || requested === "gran santiago") return { rows, removed: 0 };\n\n  const aliases: Record<string, string[]> = {\n    "santiago centro": ["santiago"],\n    "gran valparaiso": ["valparaiso", "vina del mar", "concon", "quilpue", "villa alemana"],\n    "la serena coquimbo": ["la serena", "coquimbo"],\n  };\n  const accepted = aliases[requested] || [requested];\n  const withLocationText = rows.filter((row: any) => Boolean(normalizeMatch(row.city) || normalizeMatch(row.address)));\n  const filtered = rows.filter((row: any) => {\n    const city = normalizeMatch(row.city);\n    const address = normalizeMatch(row.address);\n    const haystack = `${city} ${address}`.trim();\n    return accepted.some((token) => token && haystack.includes(token));\n  });\n\n  // If the provider exposes no locality/address at all, keep the provider results rather than inventing a geographic rejection.\n  if (!withLocationText.length) return { rows, removed: 0 };\n  return { rows: filtered, removed: Math.max(0, rows.length - filtered.length) };\n}\n\n`;
+  const helper = fs.readFileSync("scripts/location-filter-snippet.txt", "utf8");
   if (!route.includes(marker)) throw new Error("No se encontró auditProspects para insertar el filtro geográfico.");
-  route = route.replace(marker, `${helper}${marker}`);
+  route = route.replace(marker, helper + marker);
 }
 
 route = route.replace(/place:v\d+:/g, "place:v14:");
