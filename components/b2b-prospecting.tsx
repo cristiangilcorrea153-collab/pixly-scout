@@ -23,6 +23,18 @@ type Prospect = {
   reason?: string;
 };
 
+type Person = {
+  id: string;
+  firstName?: string;
+  lastName?: string;
+  title?: string;
+  emailAvailable?: boolean;
+  directPhoneAvailable?: boolean;
+  organization?: string;
+  organizationDomain?: string;
+  linkedinAvailable?: boolean;
+};
+
 type Props = { prospects: Prospect[] };
 
 const B2B_KEYWORDS = [
@@ -85,6 +97,12 @@ export default function B2BProspecting({ prospects }: Props) {
   const [contact, setContact] = useState("todos");
   const [decision, setDecision] = useState("todos");
   const [minScore, setMinScore] = useState("0");
+  const [decisionTitle, setDecisionTitle] = useState("gerente general");
+  const [seniority, setSeniority] = useState("owner");
+  const [people, setPeople] = useState<Person[]>([]);
+  const [peopleTotal, setPeopleTotal] = useState(0);
+  const [peopleLoading, setPeopleLoading] = useState(false);
+  const [peopleError, setPeopleError] = useState("");
 
   const b2b = useMemo(() => prospects.filter(isB2B), [prospects]);
   const sectors = useMemo(
@@ -110,15 +128,43 @@ export default function B2BProspecting({ prospects }: Props) {
     setContact("todos"); setDecision("todos"); setMinScore("0");
   };
 
+  const searchDecisionMakers = async () => {
+    setPeopleLoading(true);
+    setPeopleError("");
+    setPeople([]);
+    try {
+      const domains = filtered
+        .map((p) => p.website)
+        .filter(Boolean)
+        .map((website) => {
+          try { return new URL(String(website)).hostname.replace(/^www\./i, ""); } catch { return ""; }
+        })
+        .filter(Boolean)
+        .slice(0, 50);
+      if (!domains.length) throw new Error("Los resultados B2B filtrados no tienen sitios web para identificar empresas en Apollo.");
+      const response = await fetch("/api/b2b/contacts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ domains, titles: [decisionTitle], seniorities: [seniority], organizationLocation: "Chile", perPage: 20 }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || "No fue posible buscar decisores.");
+      setPeople(Array.isArray(data.people) ? data.people : []);
+      setPeopleTotal(Number(data.total || 0));
+    } catch (error: any) {
+      setPeopleError(error?.message || "No fue posible buscar decisores.");
+    } finally {
+      setPeopleLoading(false);
+    }
+  };
+
   return (
     <section className="mt-6 rounded-2xl border border-violet-400/20 bg-violet-400/[.035] p-4 shadow-2xl shadow-black/10">
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="mb-1 text-xs font-semibold uppercase tracking-[.18em] text-violet-300">Prospección B2B</div>
           <h2 className="text-xl font-semibold">Empresas que venden a otras empresas</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Filtros reales sobre las señales que Scout ya obtiene. El tamaño de empresa es una estimación comercial, no un headcount oficial.
-          </p>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Filtros sobre las señales que Scout ya obtiene. El tamaño de empresa es una estimación comercial, no un headcount oficial.</p>
         </div>
         <div className="flex gap-2 text-xs">
           <span className="rounded-full border border-violet-300/20 px-3 py-1.5 text-violet-200">{b2b.length} B2B detectados</span>
@@ -158,7 +204,34 @@ export default function B2BProspecting({ prospects }: Props) {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">* Para headcount, facturación, cargo exacto del decisor y señales firmográficas oficiales necesitaremos una fuente B2B específica; Scout no inventa esos datos.</p>
+
+      <div className="mt-5 rounded-xl border border-violet-300/15 bg-black/15 p-4">
+        <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <div className="text-sm font-semibold">Decisores B2B</div>
+            <p className="text-xs text-muted-foreground">Capa opcional de personas: usa dominios de las empresas filtradas para buscar cargos actuales en una base B2B especializada.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input value={decisionTitle} onChange={(e) => setDecisionTitle(e.target.value)} placeholder="Cargo: gerente general" className="h-9 w-52 rounded-lg border border-white/10 bg-black/20 px-3 text-sm" />
+            <select value={seniority} onChange={(e) => setSeniority(e.target.value)} className="h-9 rounded-lg border border-white/10 bg-black/20 px-3 text-sm"><option value="owner">Owner</option><option value="founder">Founder</option><option value="c_suite">C-Suite</option><option value="partner">Partner</option><option value="vp">VP</option><option value="head">Head</option><option value="director">Director</option><option value="manager">Manager</option></select>
+            <button type="button" disabled={peopleLoading || !filtered.length} onClick={searchDecisionMakers} className="h-9 rounded-lg bg-violet-500 px-4 text-sm font-medium text-white disabled:opacity-50">{peopleLoading ? "Buscando…" : "Buscar decisores"}</button>
+          </div>
+        </div>
+        {peopleError && <div className="mb-3 rounded-lg border border-amber-300/20 bg-amber-300/[.05] px-3 py-2 text-xs text-amber-200">{peopleError}</div>}
+        {people.length > 0 && (
+          <div className="overflow-x-auto rounded-lg border border-white/10">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead className="bg-black/20 text-xs uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Persona</th><th className="px-3 py-2">Cargo</th><th className="px-3 py-2">Empresa</th><th className="px-3 py-2">Email</th><th className="px-3 py-2">Teléfono directo</th></tr></thead>
+              <tbody className="divide-y divide-white/5">
+                {people.map((person) => <tr key={person.id}><td className="px-3 py-2 font-medium">{[person.firstName, person.lastName].filter(Boolean).join(" ") || "Persona encontrada"}</td><td className="px-3 py-2">{person.title || "—"}</td><td className="px-3 py-2">{person.organization || person.organizationDomain || "—"}</td><td className="px-3 py-2">{person.emailAvailable ? "Disponible para enriquecimiento" : "No disponible"}</td><td className="px-3 py-2">{person.directPhoneAvailable ? "Disponible para enriquecimiento" : "No disponible"}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {people.length > 0 && <p className="mt-2 text-[11px] text-muted-foreground">Apollo encontró {peopleTotal || people.length} coincidencias. La búsqueda de personas no consume créditos según su documentación; revelar email/teléfono puede consumir créditos y queda separado para el siguiente paso.</p>}
+      </div>
+
+      <p className="mt-2 text-[11px] text-muted-foreground">* Para headcount, facturación y señales firmográficas oficiales necesitaremos una fuente B2B específica; Scout no inventa esos datos.</p>
     </section>
   );
 }
