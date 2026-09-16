@@ -101,16 +101,17 @@ function fuzzyBraveMatch(primary: any, candidate: any) {
   const phoneMatch = normalizePhone(primary.contact?.telephone || primary.contact?.phone) &&
     normalizePhone(primary.contact?.telephone || primary.contact?.phone) === normalizePhone(candidate.contact?.telephone || candidate.contact?.phone);
   const distanceKm = coordinatesDistanceKm(primary, candidate);
-  const coordinateMatch = Number.isFinite(distanceKm) && distanceKm <= 0.75;
+  const coordinateMatch = Number.isFinite(distanceKm) && distanceKm <= 1.5;
   const substringMatch = Math.min(primaryName.length, candidateName.length) >= 8 &&
     (primaryName.includes(candidateName) || candidateName.includes(primaryName));
 
   if (phoneMatch) return 1;
   if (domainMatch) return 1;
-  if (substringMatch && (addressScore >= 0.35 || coordinateMatch)) return 0.95;
-  if (nameScore >= 0.45 && addressScore >= 0.5) return 0.9;
+  if (substringMatch && (addressScore >= 0.25 || coordinateMatch)) return 0.95;
+  if (nameScore >= 0.45 && addressScore >= 0.4) return 0.9;
   if (nameScore >= 0.5 && coordinateMatch) return 0.88;
-  if (nameScore >= 0.65 && (addressScore >= 0.25 || coordinateMatch)) return 0.82;
+  if (nameScore >= 0.6 && addressScore >= 0.2) return 0.82;
+  if (nameScore >= 0.72) return 0.78;
   return 0;
 }
 
@@ -150,7 +151,7 @@ function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
   const byNameAddress = new Map<string, any>();
 
   for (const row of ratedResults) {
-    if (!row) continue;
+    if (!row || braveRating(row) <= 0) continue;
     const id = String(row.id || "");
     const phone = normalizePhone(row.contact?.telephone || row.contact?.phone);
     const domain = websiteDomain(row.url);
@@ -176,9 +177,10 @@ function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
       (exactKey && byNameAddress.get(exactKey));
 
     let match = exactMatch;
+    let bestScore = exactMatch ? 1 : 0;
     if (!match) {
-      let bestScore = 0;
       for (const candidate of ratedResults) {
+        if (!candidate || braveRating(candidate) <= 0) continue;
         const score = fuzzyBraveMatch(row, candidate);
         if (score > bestScore) {
           bestScore = score;
@@ -187,7 +189,7 @@ function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
       }
     }
 
-    if (!match || braveRating(match) <= 0) return row;
+    if (!match || bestScore < 0.78 || braveRating(match) <= 0) return row;
     return {
       ...row,
       rating: braveRating(match),
@@ -244,10 +246,21 @@ async function enrichBraveResults(results: any, braveKey: string) {
     const rowKey = `${normalizeMatch(row?.title)}|${normalizeMatch(row?.postal_address?.displayAddress || row?.postal_address?.streetAddress)}`;
     const detail = detailsById.get(String(row?.id || "")) || detailsByNameAddress.get(rowKey);
     if (!detail) return row;
+
+    // Brave can return a rating in Place Search and a different/empty rating
+    // object in Local POIs. Never replace a real rating with zero/empty data.
+    const rowRating = braveRating(row);
+    const detailRating = braveRating(detail);
+    const rowReviews = braveReviews(row);
+    const detailReviews = braveReviews(detail);
+    const mergedRating = detailRating > 0 ? detail.rating : row.rating;
+    const mergedReviews = detailRating > 0 ? detailReviews : rowReviews;
+
     return {
       ...row,
       ...detail,
-      rating: detail.rating || row.rating,
+      rating: mergedRating,
+      reviews: mergedReviews,
       contact: detail.contact || row.contact,
       postal_address: detail.postal_address || row.postal_address,
       profiles: detail.profiles || row.profiles,
@@ -277,6 +290,7 @@ const RATING_COVERAGE_THRESHOLD = 0.3;
 
 async function searchBraveWithRatingFallback(braveKey: string, q: string, city: string) {
   const primary = await searchBravePlaces(braveKey, q, city);
+  const primaryRawRatedCount = primary.filter((row: any) => braveRating(row) > 0).length;
   const enrichedPrimary = await enrichBraveResults(primary, braveKey);
   const primaryRatedCount = enrichedPrimary.filter((row: any) => braveRating(row) > 0).length;
   const primaryCoverage = enrichedPrimary.length ? primaryRatedCount / enrichedPrimary.length : 0;
@@ -286,6 +300,7 @@ async function searchBraveWithRatingFallback(braveKey: string, q: string, city: 
       results: enrichedPrimary,
       fallbackUsed: false,
       primaryRatedCount,
+      primaryRawRatedCount,
       fallbackRatedCount: 0,
       matchedRatedCount: 0,
       finalRatedCount: primaryRatedCount,
@@ -294,6 +309,7 @@ async function searchBraveWithRatingFallback(braveKey: string, q: string, city: 
 
   const fallbackQuery = city.toLowerCase() === "santiago" ? q : `${q} ${city}`;
   const fallback = await searchBravePlaces(braveKey, fallbackQuery, "Santiago");
+  const fallbackRawRatedCount = fallback.filter((row: any) => braveRating(row) > 0).length;
   const enrichedFallback = await enrichBraveResults(fallback, braveKey);
   const ratedFallback = enrichedFallback.filter((row: any) => braveRating(row) > 0);
   const fallbackRatedCount = ratedFallback.length;
@@ -302,7 +318,9 @@ async function searchBraveWithRatingFallback(braveKey: string, q: string, city: 
       results: enrichedPrimary,
       fallbackUsed: false,
       primaryRatedCount,
+      primaryRawRatedCount,
       fallbackRatedCount,
+      fallbackRawRatedCount,
       matchedRatedCount: 0,
       finalRatedCount: primaryRatedCount,
     };
@@ -314,7 +332,9 @@ async function searchBraveWithRatingFallback(braveKey: string, q: string, city: 
     results: merged,
     fallbackUsed: true,
     primaryRatedCount,
+    primaryRawRatedCount,
     fallbackRatedCount,
+    fallbackRawRatedCount,
     matchedRatedCount: Math.max(0, finalRatedCount - primaryRatedCount),
     finalRatedCount,
   };
@@ -361,18 +381,18 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v11:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v12:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
     try {
-      const { results, fallbackUsed, primaryRatedCount, fallbackRatedCount, matchedRatedCount, finalRatedCount } = await searchBraveWithRatingFallback(braveKey, q, city);
+      const { results, fallbackUsed, primaryRatedCount, primaryRawRatedCount, fallbackRatedCount, fallbackRawRatedCount, matchedRatedCount, finalRatedCount } = await searchBraveWithRatingFallback(braveKey, q, city);
       const baseProspects = resultsToProspects(results, q, city);
       const auditedProspects = await auditProspects(baseProspects, 6);
       const prospects = [...auditedProspects, ...baseProspects.slice(6)];
       const ratedCount = prospects.filter((prospect) => Number(prospect.rating || 0) > 0).length;
-      const diagnostic = `Diagnóstico ratings: inicial ${primaryRatedCount}/${results.length || prospects.length}; respaldo ${fallbackRatedCount}; recuperados ${matchedRatedCount}; final ${finalRatedCount}.`;
-      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: fallbackUsed ? 2 : 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados${fallbackUsed ? `; cobertura inicial ${primaryRatedCount}/${results.length || prospects.length}, se aplicó búsqueda de respaldo y quedó ${finalRatedCount} con rating` : ""}. ${diagnostic} Se auditaron hasta 6 sitios para evitar tiempos de espera.` };
+      const diagnostic = `Diagnóstico ratings: inicial crudo ${primaryRawRatedCount}/${results.length || prospects.length}; inicial enriquecido ${primaryRatedCount}; respaldo crudo ${fallbackRawRatedCount || 0}; respaldo enriquecido ${fallbackRatedCount || 0}; recuperados ${matchedRatedCount}; final ${finalRatedCount}.`;
+      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: fallbackUsed ? 2 : 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados${fallbackUsed ? `; se aplicó búsqueda de respaldo` : ""}. ${diagnostic} Se auditaron hasta 6 sitios para evitar tiempos de espera.` };
       if (prospects.length) await setCache(cacheKey, { ...result, usage: { google: 0, brave: 0 } }, 1000 * 60 * 60 * 12);
       return NextResponse.json(result);
     } catch (error: any) {
