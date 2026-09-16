@@ -868,7 +868,7 @@ export default function LeadIntelligence() {
               }
             >
               <span className="mr-1.5 size-1.5 rounded-full bg-current" />
-              {source === "live" ? "Datos en vivo" : source === "saved" ? "Base guardada" : source === "idle" ? "Sin búsqueda" : "Modo demostración"}
+              {source === "live" ? "Datos en vivo" : source === "cache" ? "Caché reutilizada" : source === "saved" ? "Base guardada" : source === "idle" ? "Sin búsqueda" : "Modo demostración"}
             </Badge>
             <Button size="sm" variant="outline" className="hidden md:flex" onClick={()=>setHistoryOpen(true)}><History/>Historial</Button>
             <Button size="sm" variant="outline" className="hidden lg:flex" onClick={loadSaved}><Database/>Guardados</Button>

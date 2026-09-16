@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
     const cacheKey = `place:v5:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
-    if (cached?.prospects?.length) return NextResponse.json({ ...cached, usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
+    if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
     const params = new URLSearchParams({ q, location: `${city} Chile`, country: "CL", search_lang: "es", ui_lang: "es-CL", units: "metric", count: "100" });
     const controller = new AbortController();
