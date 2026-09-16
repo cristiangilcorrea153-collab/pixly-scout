@@ -21,20 +21,6 @@ type Prospect = {
   reason?: string;
 };
 
-type Person = {
-  id: string;
-  firstName?: string;
-  lastName?: string;
-  title?: string;
-  emailAvailable?: boolean;
-  directPhoneAvailable?: boolean;
-  organization?: string;
-  organizationDomain?: string;
-  linkedinAvailable?: boolean;
-  email?: string | null;
-  mobile?: string | null;
-};
-
 type Props = { prospects: Prospect[] };
 
 const B2B_KEYWORDS = [
@@ -94,13 +80,6 @@ export default function B2BProspecting({ prospects }: Props) {
   const [contact, setContact] = useState("todos");
   const [decision, setDecision] = useState("todos");
   const [minScore, setMinScore] = useState("0");
-  const [decisionTitle, setDecisionTitle] = useState("gerente general");
-  const [seniority, setSeniority] = useState("owner");
-  const [people, setPeople] = useState<Person[]>([]);
-  const [peopleTotal, setPeopleTotal] = useState(0);
-  const [peopleLoading, setPeopleLoading] = useState(false);
-  const [peopleError, setPeopleError] = useState("");
-  const [enrichingId, setEnrichingId] = useState("");
 
   const b2b = useMemo(() => prospects.filter(isB2B), [prospects]);
   const sectors = useMemo(() => Array.from(new Set(b2b.map((p) => String(p.category || "Otros")).filter(Boolean))).sort(), [b2b]);
@@ -123,67 +102,13 @@ export default function B2BProspecting({ prospects }: Props) {
     setContact("todos"); setDecision("todos"); setMinScore("0");
   };
 
-  const searchDecisionMakers = async () => {
-    setPeopleLoading(true);
-    setPeopleError("");
-    setPeople([]);
-    try {
-      const domains = filtered.map((p) => p.website).filter(Boolean).map((website) => {
-        try { return new URL(String(website)).hostname.replace(/^www\./i, ""); } catch { return ""; }
-      }).filter(Boolean).slice(0, 50);
-      if (!domains.length) throw new Error("Los resultados B2B filtrados no tienen sitios web para identificar empresas en Prospeo.");
-      const response = await fetch("/api/b2b/contacts", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ domains, titles: [decisionTitle], seniorities: [seniority] }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.error || "No fue posible buscar decisores.");
-      setPeople(Array.isArray(data.people) ? data.people : []);
-      setPeopleTotal(Number(data.total || 0));
-    } catch (error: any) {
-      setPeopleError(error?.message || "No fue posible buscar decisores.");
-    } finally {
-      setPeopleLoading(false);
-    }
-  };
-
-  const enrichPerson = async (personId: string, enrichMobile = false) => {
-    setEnrichingId(`${personId}:${enrichMobile ? "mobile" : "email"}`);
-    setPeopleError("");
-    try {
-      const response = await fetch("/api/b2b/contacts", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "enrich", personId, enrichMobile }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.error || "No fue posible enriquecer el contacto.");
-      const enriched = data?.person || {};
-      setPeople((current) => current.map((person) => person.id === personId ? {
-        ...person,
-        firstName: enriched.firstName || person.firstName,
-        lastName: enriched.lastName || person.lastName,
-        title: enriched.title || person.title,
-        email: enriched.email || person.email,
-        mobile: enriched.mobile || person.mobile,
-        emailAvailable: Boolean(enriched.email) || person.emailAvailable,
-        directPhoneAvailable: Boolean(enriched.mobile) || person.directPhoneAvailable,
-      } : person));
-    } catch (error: any) {
-      setPeopleError(error?.message || "No fue posible enriquecer el contacto.");
-    } finally {
-      setEnrichingId("");
-    }
-  };
-
   return (
     <section className="mt-6 rounded-2xl border border-violet-400/20 bg-violet-400/[.035] p-4 shadow-2xl shadow-black/10">
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="mb-1 text-xs font-semibold uppercase tracking-[.18em] text-violet-300">Prospección B2B</div>
           <h2 className="text-xl font-semibold">Empresas que venden a otras empresas</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Scout detecta empresas y primero busca decisores sin revelar datos de contacto. El enriquecimiento de email o móvil queda como una acción separada para controlar costos.</p>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Scout detecta empresas B2B a partir de señales públicas y permite priorizarlas por rubro, tamaño comercial estimado, capacidad, necesidad digital, contactabilidad y score.</p>
         </div>
         <div className="flex gap-2 text-xs">
           <span className="rounded-full border border-violet-300/20 px-3 py-1.5 text-violet-200">{b2b.length} B2B detectados</span>
@@ -212,27 +137,9 @@ export default function B2BProspecting({ prospects }: Props) {
         </table>
       </div>
 
-      <div className="mt-5 rounded-xl border border-violet-300/15 bg-black/15 p-4">
-        <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="text-sm font-semibold">Decisores B2B</div>
-            <p className="text-xs text-muted-foreground">La búsqueda de personas es una capa de descubrimiento. Prospeo no revela email ni móvil en esta etapa; Scout solo los solicita cuando tú lo eliges.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <input value={decisionTitle} onChange={(e) => setDecisionTitle(e.target.value)} placeholder="Cargo: gerente general" className="h-9 w-52 rounded-lg border border-white/10 bg-black/20 px-3 text-sm" />
-            <select value={seniority} onChange={(e) => setSeniority(e.target.value)} className="h-9 rounded-lg border border-white/10 bg-black/20 px-3 text-sm"><option value="owner">Owner / Founder</option><option value="c_suite">C-Suite</option><option value="partner">Partner</option><option value="vp">VP</option><option value="head">Head</option><option value="director">Director</option><option value="manager">Manager</option></select>
-            <button type="button" disabled={peopleLoading || !filtered.length} onClick={searchDecisionMakers} className="h-9 rounded-lg bg-violet-500 px-4 text-sm font-medium text-white disabled:opacity-50">{peopleLoading ? "Buscando…" : "Buscar decisores"}</button>
-          </div>
-        </div>
-        {peopleError && <div className="mb-3 rounded-lg border border-amber-300/20 bg-amber-300/[.05] px-3 py-2 text-xs text-amber-200">{peopleError}</div>}
-        {people.length > 0 && <div className="overflow-x-auto rounded-lg border border-white/10"><table className="w-full min-w-[1100px] text-left text-sm"><thead className="bg-black/20 text-xs uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2">Persona</th><th className="px-3 py-2">Cargo</th><th className="px-3 py-2">Empresa</th><th className="px-3 py-2">Email</th><th className="px-3 py-2">Móvil</th><th className="px-3 py-2">Acción</th></tr></thead><tbody className="divide-y divide-white/5">
-          {people.map((person) => <tr key={person.id}><td className="px-3 py-2 font-medium">{[person.firstName, person.lastName].filter(Boolean).join(" ") || "Persona encontrada"}</td><td className="px-3 py-2">{person.title || "—"}</td><td className="px-3 py-2">{person.organization || person.organizationDomain || "—"}</td><td className="px-3 py-2">{person.email ? person.email : person.emailAvailable ? "Disponible" : "No disponible"}</td><td className="px-3 py-2">{person.mobile ? person.mobile : person.directPhoneAvailable ? "Disponible" : "No disponible"}</td><td className="px-3 py-2"><div className="flex gap-2"><button type="button" disabled={enrichingId !== ""} onClick={() => enrichPerson(person.id, false)} className="rounded-md border border-white/10 px-2 py-1 text-xs hover:bg-white/[.05] disabled:opacity-50">{enrichingId === `${person.id}:email` ? "…" : "Revelar email"}</button><button type="button" disabled={enrichingId !== ""} onClick={() => enrichPerson(person.id, true)} className="rounded-md border border-white/10 px-2 py-1 text-xs hover:bg-white/[.05] disabled:opacity-50">{enrichingId === `${person.id}:mobile` ? "…" : "Revelar móvil"}</button></div></td></tr>)}
-        </tbody></table></div>}
-        {people.length > 0 && <p className="mt-2 text-[11px] text-muted-foreground">Prospeo permite buscar y filtrar personas sin revelar sus datos de contacto. El email verificado cuesta 1 crédito cuando se encuentra; el móvil cuesta 10 créditos e incluye el email. Scout mantiene esas acciones separadas para controlar el gasto.</p>}
-        {peopleTotal > people.length && <p className="mt-1 text-[11px] text-muted-foreground">Prospeo encontró {peopleTotal} coincidencias; Scout muestra las primeras {people.length} en esta vista.</p>}
+      <div className="mt-4 rounded-lg border border-white/10 bg-black/10 p-3 text-xs text-muted-foreground">
+        * El tamaño es una estimación basada en señales disponibles en Scout; no representa headcount ni facturación oficial. Los filtros B2B funcionan sin proveedores externos de contactos. Los datos de personas a cargo solo aparecerán si están publicados como información pública de la propia empresa o de sus canales.
       </div>
-
-      <p className="mt-2 text-[11px] text-muted-foreground">* Para headcount, facturación y señales firmográficas oficiales necesitaremos una fuente B2B específica; Scout no inventa esos datos.</p>
     </section>
   );
 }
