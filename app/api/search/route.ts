@@ -28,9 +28,30 @@ const normalizeMatch = (value: any) => String(value || "")
   .replace(/[^a-z0-9]+/g, " ")
   .trim();
 
+function braveRating(p: any) {
+  return Number(
+    p?.rating?.ratingValue ??
+    p?.rating?.value ??
+    p?.ratingValue ??
+    p?.value ??
+    p?.rating ??
+    0,
+  ) || 0;
+}
+
+function braveReviews(p: any) {
+  return Number(
+    p?.rating?.reviewCount ??
+    p?.rating?.numberOfReviews ??
+    p?.reviewCount ??
+    p?.userRatingCount ??
+    0,
+  ) || 0;
+}
+
 function makeBraveProspect(p: any, q: string, city: string) {
-  const rating = Number(p.rating?.ratingValue ?? p.rating?.value ?? p.rating ?? 0) || 0;
-  const reviews = Number(p.rating?.reviewCount ?? p.rating?.numberOfReviews ?? p.reviewCount ?? p.userRatingCount ?? 0) || 0;
+  const rating = braveRating(p);
+  const reviews = braveReviews(p);
   const website = typeof p.url === "string" && /^https?:\/\//i.test(p.url) ? p.url : undefined;
   const address = p.postal_address?.displayAddress || p.postal_address?.streetAddress || "";
   const category = Array.isArray(p.categories) && p.categories.length ? String(p.categories[0]) : q;
@@ -55,6 +76,32 @@ function makeBraveProspect(p: any, q: string, city: string) {
     status: "nuevo", source: "Brave Place Search", contactConfidence: phone || email ? "alta" : "media"
   };
   return { ...base, ...definitiveScores(base), ...buildRecommendations(`${q} ${category}`, base) };
+}
+
+function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
+  const byId = new Map<string, any>();
+  const byNameAddress = new Map<string, any>();
+  for (const row of ratedResults) {
+    if (!row) continue;
+    const id = String(row.id || "");
+    if (id) byId.set(id, row);
+    const key = `${normalizeMatch(row.title)}|${normalizeMatch(row.postal_address?.displayAddress || row.postal_address?.streetAddress)}`;
+    if (key !== "|") byNameAddress.set(key, row);
+  }
+  return primary.map((row) => {
+    const id = String(row.id || "");
+    const key = `${normalizeMatch(row.title)}|${normalizeMatch(row.postal_address?.displayAddress || row.postal_address?.streetAddress)}`;
+    const match = (id && byId.get(id)) || byNameAddress.get(key);
+    if (!match) return row;
+    return {
+      ...row,
+      rating: match.rating || row.rating,
+      contact: match.contact || row.contact,
+      postal_address: match.postal_address || row.postal_address,
+      profiles: match.profiles || row.profiles,
+      categories: match.categories?.length ? match.categories : row.categories,
+    };
+  });
 }
 
 async function enrichBraveResults(results: any, braveKey: string) {
@@ -111,6 +158,37 @@ async function enrichBraveResults(results: any, braveKey: string) {
   });
 }
 
+async function searchBravePlaces(braveKey: string, q: string, city: string) {
+  const location = `${city} Chile`;
+  const params = new URLSearchParams({ q, location, country: "CL", search_lang: "es", ui_lang: "es-CL", units: "metric", count: "100" });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`https://api.search.brave.com/res/v1/local/place_search?${params.toString()}`, {
+      headers: { Accept: "application/json", "X-Subscription-Token": braveKey }, cache: "no-store", signal: controller.signal
+    });
+    const data = await parseProviderJson(response, "Brave Place Search");
+    if (!response.ok) throw new Error(`Brave Place Search respondió HTTP ${response.status}. Revisa la clave, el plan Search y la cuota.`);
+    return Array.isArray(data.results) ? data.results : [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function searchBraveWithRatingFallback(braveKey: string, q: string, city: string) {
+  const primary = await searchBravePlaces(braveKey, q, city);
+  const enrichedPrimary = await enrichBraveResults(primary, braveKey);
+  if (enrichedPrimary.some((row: any) => braveRating(row) > 0)) return { results: enrichedPrimary, fallbackUsed: false };
+
+  const fallbackQuery = city.toLowerCase() === "santiago" ? q : `${q} ${city}`;
+  const fallback = await searchBravePlaces(braveKey, fallbackQuery, "Santiago");
+  const enrichedFallback = await enrichBraveResults(fallback, braveKey);
+  const ratedFallback = enrichedFallback.filter((row: any) => braveRating(row) > 0);
+  if (!ratedFallback.length) return { results: enrichedPrimary, fallbackUsed: false };
+
+  return { results: mergeBraveRatingData(enrichedPrimary, ratedFallback), fallbackUsed: true };
+}
+
 async function auditProspects(rows: any[], limit = rows.length) {
   const output: any[] = [];
   const rowsToAudit = rows.slice(0, limit);
@@ -152,33 +230,23 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v7:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v8:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
-    const params = new URLSearchParams({ q, location: `${city} Chile`, country: "CL", search_lang: "es", ui_lang: "es-CL", units: "metric", count: "100" });
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetch(`https://api.search.brave.com/res/v1/local/place_search?${params.toString()}`, {
-        headers: { Accept: "application/json", "X-Subscription-Token": braveKey }, cache: "no-store", signal: controller.signal
-      });
-      let data: any;
-      try { data = await parseProviderJson(response, "Brave Place Search"); }
-      catch (error: any) { console.error("Brave Place Search parse error", error); return errorResponse(error?.message || "Brave Place Search devolvió una respuesta inválida."); }
-      if (!response.ok) return errorResponse(`Brave Place Search respondió HTTP ${response.status}. Revisa la clave, el plan Search y la cuota.`);
-      const enrichedResults = await enrichBraveResults(data.results, braveKey);
-      const baseProspects = resultsToProspects(enrichedResults, q, city);
+      const { results, fallbackUsed } = await searchBraveWithRatingFallback(braveKey, q, city);
+      const baseProspects = resultsToProspects(results, q, city);
       const auditedProspects = await auditProspects(baseProspects, 6);
       const prospects = [...auditedProspects, ...baseProspects.slice(6)];
       const ratedCount = prospects.filter((prospect) => Number(prospect.rating || 0) > 0).length;
-      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados; se auditaron hasta 6 sitios para evitar tiempos de espera.` };
+      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: fallbackUsed ? 2 : 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados${fallbackUsed ? "; se aplicó búsqueda de respaldo en Santiago" : ""}; se auditaron hasta 6 sitios para evitar tiempos de espera.` };
       if (prospects.length) await setCache(cacheKey, { ...result, usage: { google: 0, brave: 0 } }, 1000 * 60 * 60 * 12);
       return NextResponse.json(result);
     } catch (error: any) {
       console.error("Brave Place Search request failed", error);
-      return errorResponse(error?.name === "AbortError" ? "Brave Place Search tardó demasiado en responder." : "No fue posible conectar con Brave Place Search.");
-    } finally { clearTimeout(timeout); }
+      return errorResponse(error?.name === "AbortError" ? "Brave Place Search tardó demasiado en responder." : error?.message || "No fue posible conectar con Brave Place Search.");
+    }
   }
 
   if (!googleKey) return errorResponse("No hay proveedor de búsqueda configurado. Define BRAVE_SEARCH_API_KEY o GOOGLE_PLACES_API_KEY.", 503);
