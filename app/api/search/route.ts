@@ -28,6 +28,16 @@ const normalizeMatch = (value: any) => String(value || "")
   .replace(/[^a-z0-9]+/g, " ")
   .trim();
 
+const normalizePhone = (value: any) => String(value || "").replace(/\D/g, "").replace(/^56/, "").replace(/^0+/, "");
+
+function websiteDomain(value: any) {
+  try {
+    return new URL(String(value || "")).hostname.replace(/^www\./i, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 function braveRating(p: any) {
   return Number(
     p?.rating?.ratingValue ??
@@ -80,26 +90,50 @@ function makeBraveProspect(p: any, q: string, city: string) {
 
 function mergeBraveRatingData(primary: any[], ratedResults: any[]) {
   const byId = new Map<string, any>();
+  const byPhone = new Map<string, any>();
+  const byDomain = new Map<string, any>();
   const byNameAddress = new Map<string, any>();
+  const byName = new Map<string, any>();
+
   for (const row of ratedResults) {
     if (!row) continue;
     const id = String(row.id || "");
+    const phone = normalizePhone(row.contact?.telephone || row.contact?.phone);
+    const domain = websiteDomain(row.url);
+    const name = normalizeMatch(row.title);
+    const address = normalizeMatch(row.postal_address?.displayAddress || row.postal_address?.streetAddress);
     if (id) byId.set(id, row);
-    const key = `${normalizeMatch(row.title)}|${normalizeMatch(row.postal_address?.displayAddress || row.postal_address?.streetAddress)}`;
-    if (key !== "|") byNameAddress.set(key, row);
+    if (phone) byPhone.set(phone, row);
+    if (domain) byDomain.set(domain, row);
+    if (name && address) byNameAddress.set(`${name}|${address}`, row);
+    if (name) byName.set(name, row);
   }
+
   return primary.map((row) => {
     const id = String(row.id || "");
-    const key = `${normalizeMatch(row.title)}|${normalizeMatch(row.postal_address?.displayAddress || row.postal_address?.streetAddress)}`;
-    const match = (id && byId.get(id)) || byNameAddress.get(key);
-    if (!match) return row;
+    const phone = normalizePhone(row.contact?.telephone || row.contact?.phone);
+    const domain = websiteDomain(row.url);
+    const name = normalizeMatch(row.title);
+    const address = normalizeMatch(row.postal_address?.displayAddress || row.postal_address?.streetAddress);
+    const exactKey = name && address ? `${name}|${address}` : "";
+    const match =
+      (id && byId.get(id)) ||
+      (phone && byPhone.get(phone)) ||
+      (domain && byDomain.get(domain)) ||
+      (exactKey && byNameAddress.get(exactKey)) ||
+      (name && byName.get(name));
+
+    if (!match || braveRating(match) <= 0) return row;
     return {
       ...row,
-      rating: match.rating || row.rating,
+      rating: braveRating(match),
+      reviews: braveReviews(match),
       contact: match.contact || row.contact,
       postal_address: match.postal_address || row.postal_address,
       profiles: match.profiles || row.profiles,
       categories: match.categories?.length ? match.categories : row.categories,
+      url: match.url || row.url,
+      provider_url: match.provider_url || row.provider_url,
     };
   });
 }
@@ -175,18 +209,29 @@ async function searchBravePlaces(braveKey: string, q: string, city: string) {
   }
 }
 
+const RATING_COVERAGE_THRESHOLD = 0.3;
+
 async function searchBraveWithRatingFallback(braveKey: string, q: string, city: string) {
   const primary = await searchBravePlaces(braveKey, q, city);
   const enrichedPrimary = await enrichBraveResults(primary, braveKey);
-  if (enrichedPrimary.some((row: any) => braveRating(row) > 0)) return { results: enrichedPrimary, fallbackUsed: false };
+  const primaryRatedCount = enrichedPrimary.filter((row: any) => braveRating(row) > 0).length;
+  const primaryCoverage = enrichedPrimary.length ? primaryRatedCount / enrichedPrimary.length : 0;
+
+  if (primaryCoverage >= RATING_COVERAGE_THRESHOLD) {
+    return { results: enrichedPrimary, fallbackUsed: false, primaryRatedCount, finalRatedCount: primaryRatedCount };
+  }
 
   const fallbackQuery = city.toLowerCase() === "santiago" ? q : `${q} ${city}`;
   const fallback = await searchBravePlaces(braveKey, fallbackQuery, "Santiago");
   const enrichedFallback = await enrichBraveResults(fallback, braveKey);
   const ratedFallback = enrichedFallback.filter((row: any) => braveRating(row) > 0);
-  if (!ratedFallback.length) return { results: enrichedPrimary, fallbackUsed: false };
+  if (!ratedFallback.length) {
+    return { results: enrichedPrimary, fallbackUsed: false, primaryRatedCount, finalRatedCount: primaryRatedCount };
+  }
 
-  return { results: mergeBraveRatingData(enrichedPrimary, ratedFallback), fallbackUsed: true };
+  const merged = mergeBraveRatingData(enrichedPrimary, ratedFallback);
+  const finalRatedCount = merged.filter((row: any) => braveRating(row) > 0).length;
+  return { results: merged, fallbackUsed: true, primaryRatedCount, finalRatedCount };
 }
 
 async function auditProspects(rows: any[], limit = rows.length) {
@@ -230,17 +275,17 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v8:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v9:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
     try {
-      const { results, fallbackUsed } = await searchBraveWithRatingFallback(braveKey, q, city);
+      const { results, fallbackUsed, primaryRatedCount, finalRatedCount } = await searchBraveWithRatingFallback(braveKey, q, city);
       const baseProspects = resultsToProspects(results, q, city);
       const auditedProspects = await auditProspects(baseProspects, 6);
       const prospects = [...auditedProspects, ...baseProspects.slice(6)];
       const ratedCount = prospects.filter((prospect) => Number(prospect.rating || 0) > 0).length;
-      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: fallbackUsed ? 2 : 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados${fallbackUsed ? "; se aplicó búsqueda de respaldo en Santiago" : ""}; se auditaron hasta 6 sitios para evitar tiempos de espera.` };
+      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: fallbackUsed ? 2 : 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Ratings disponibles en ${ratedCount} resultados${fallbackUsed ? `; cobertura inicial ${primaryRatedCount}/${results.length || prospects.length}, se aplicó búsqueda de respaldo y quedó ${finalRatedCount} con rating` : ""}; se auditaron hasta 6 sitios para evitar tiempos de espera.` };
       if (prospects.length) await setCache(cacheKey, { ...result, usage: { google: 0, brave: 0 } }, 1000 * 60 * 60 * 12);
       return NextResponse.json(result);
     } catch (error: any) {
