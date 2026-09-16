@@ -13,7 +13,7 @@ async function enrichRatingsWithGoogle(primary: any[], googleKey: string, q: str
       "X-Goog-Api-Key": googleKey,
       "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount",
     },
-    body: JSON.stringify({ textQuery: `${q} en ${city}, Chile`, pageSize: 20, languageCode: "es", regionCode: "CL" }),
+    body: JSON.stringify({ textQuery: q + " en " + city + ", Chile", pageSize: 20, languageCode: "es", regionCode: "CL" }),
   });
   if (!response.ok) return { results: primary, used: false, matched: 0 };
   const data = await parseProviderJson(response, "Google rating enrichment");
@@ -64,7 +64,7 @@ const replacement = String.raw`async function searchBraveWithRatingFallback(brav
     return { results: enrichedPrimary, fallbackUsed: false, primaryRatedCount, primaryRawRatedCount, fallbackRatedCount: 0, fallbackRawRatedCount: 0, matchedRatedCount: 0, googleMatchedCount: 0, googleUsed: false, finalRatedCount: primaryRatedCount };
   }
 
-  const fallbackQuery = city.toLowerCase() === "santiago" ? q : `${q} ${city}`;
+  const fallbackQuery = city.toLowerCase() === "santiago" ? q : q + " " + city;
   const fallback = await searchBravePlaces(braveKey, fallbackQuery, "Santiago");
   const fallbackRawRatedCount = fallback.filter((row: any) => braveRating(row) > 0).length;
   const enrichedFallback = await enrichBraveResults(fallback, braveKey);
