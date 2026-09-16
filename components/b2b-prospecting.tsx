@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Check, Save } from "lucide-react";
 
 type Prospect = {
   placeId: string;
@@ -80,6 +81,8 @@ export default function B2BProspecting({ prospects }: Props) {
   const [contact, setContact] = useState("todos");
   const [decision, setDecision] = useState("todos");
   const [minScore, setMinScore] = useState("0");
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   const b2b = useMemo(() => prospects.filter(isB2B), [prospects]);
   const sectors = useMemo(() => Array.from(new Set(b2b.map((p) => String(p.category || "Otros")).filter(Boolean))).sort(), [b2b]);
@@ -102,13 +105,34 @@ export default function B2BProspecting({ prospects }: Props) {
     setContact("todos"); setDecision("todos"); setMinScore("0");
   };
 
+  async function saveB2B(p: Prospect) {
+    if (savedIds.has(p.placeId) || savingId === p.placeId) return;
+    setSavingId(p.placeId);
+    try {
+      const response = await fetch("/api/prospects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          prospect: p,
+          activity: { at: new Date().toISOString(), type: "guardado-b2b", detail: "Guardado desde Prospección B2B" },
+        }),
+      });
+      if (!response.ok) throw new Error("No fue posible guardar el prospecto B2B.");
+      setSavedIds((current) => new Set(current).add(p.placeId));
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   return (
     <section className="mt-6 rounded-2xl border border-violet-400/20 bg-violet-400/[.035] p-4 shadow-2xl shadow-black/10">
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="mb-1 text-xs font-semibold uppercase tracking-[.18em] text-violet-300">Prospección B2B</div>
           <h2 className="text-xl font-semibold">Empresas que venden a otras empresas</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Scout detecta empresas B2B a partir de señales públicas y permite priorizarlas por rubro, tamaño comercial estimado, capacidad, necesidad digital, contactabilidad y score.</p>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Esta vista trabaja sobre la búsqueda actual y muestra únicamente las empresas que Scout identifica como B2B. Sus filtros y su guardado son independientes de la vista de negocios locales.</p>
         </div>
         <div className="flex gap-2 text-xs">
           <span className="rounded-full border border-violet-300/20 px-3 py-1.5 text-violet-200">{b2b.length} B2B detectados</span>
@@ -128,11 +152,11 @@ export default function B2BProspecting({ prospects }: Props) {
       </div>
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-white/10">
-        <table className="w-full min-w-[900px] text-left text-sm">
-          <thead className="bg-black/20 text-xs uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-3">Empresa</th><th className="px-3 py-3">Rubro</th><th className="px-3 py-3">Tamaño*</th><th className="px-3 py-3">Capacidad</th><th className="px-3 py-3">Necesidad</th><th className="px-3 py-3">Contacto</th><th className="px-3 py-3">Score</th></tr></thead>
+        <table className="w-full min-w-[1000px] text-left text-sm">
+          <thead className="bg-black/20 text-xs uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-3">Empresa</th><th className="px-3 py-3">Rubro</th><th className="px-3 py-3">Tamaño*</th><th className="px-3 py-3">Capacidad</th><th className="px-3 py-3">Necesidad</th><th className="px-3 py-3">Contacto</th><th className="px-3 py-3">Score</th><th className="px-3 py-3">Acción</th></tr></thead>
           <tbody className="divide-y divide-white/5">
-            {filtered.slice(0, 50).map((p) => <tr key={p.placeId} className="hover:bg-white/[.025]"><td className="px-3 py-3 font-medium">{p.name}</td><td className="px-3 py-3 text-muted-foreground">{p.category || "—"}</td><td className="px-3 py-3 capitalize">{estimatedSize(p)}</td><td className="px-3 py-3 capitalize">{commercialTier(p)}</td><td className="px-3 py-3 capitalize">{digitalTier(p)}</td><td className="px-3 py-3 capitalize">{contactTier(p)}</td><td className="px-3 py-3 font-semibold">{p.score ?? 0}</td></tr>)}
-            {!filtered.length && <tr><td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">No hay empresas que coincidan con estos filtros.</td></tr>}
+            {filtered.slice(0, 50).map((p) => <tr key={p.placeId} className="hover:bg-white/[.025]"><td className="px-3 py-3 font-medium">{p.name}</td><td className="px-3 py-3 text-muted-foreground">{p.category || "—"}</td><td className="px-3 py-3 capitalize">{estimatedSize(p)}</td><td className="px-3 py-3 capitalize">{commercialTier(p)}</td><td className="px-3 py-3 capitalize">{digitalTier(p)}</td><td className="px-3 py-3 capitalize">{contactTier(p)}</td><td className="px-3 py-3 font-semibold">{p.score ?? 0}</td><td className="px-3 py-3"><button type="button" onClick={() => saveB2B(p)} disabled={savedIds.has(p.placeId) || savingId === p.placeId} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-300/20 px-2.5 text-xs hover:bg-violet-300/10 disabled:cursor-default disabled:opacity-70">{savedIds.has(p.placeId) ? <Check className="size-3.5" /> : <Save className="size-3.5" />}{savedIds.has(p.placeId) ? "Guardado" : savingId === p.placeId ? "Guardando..." : "Guardar"}</button></td></tr>)}
+            {!filtered.length && <tr><td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">No hay empresas que coincidan con estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>
