@@ -50,6 +50,54 @@ function makeBraveProspect(p: any, q: string, city: string) {
   return { ...base, ...definitiveScores(base), ...buildRecommendations(`${q} ${category}`, base) };
 }
 
+async function enrichBraveResults(results: any, braveKey: string) {
+  const rows = Array.isArray(results) ? results : [];
+  const ids = rows.map((row: any) => String(row?.id || "")).filter(Boolean);
+  if (!ids.length) return rows;
+
+  const detailsById = new Map<string, any>();
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 20) chunks.push(ids.slice(i, i + 20));
+
+  await Promise.all(chunks.map(async (chunk) => {
+    const params = new URLSearchParams({ search_lang: "es", ui_lang: "es-CL", units: "metric" });
+    chunk.forEach((id) => params.append("ids", id));
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(`https://api.search.brave.com/res/v1/local/pois?${params.toString()}`, {
+        headers: { Accept: "application/json", "X-Subscription-Token": braveKey }, cache: "no-store", signal: controller.signal
+      });
+      if (!response.ok) {
+        console.warn("Pixly Scout: Brave Local POIs enrichment failed", response.status);
+        return;
+      }
+      const data = await parseProviderJson(response, "Brave Local POIs");
+      for (const detail of Array.isArray(data.results) ? data.results : []) {
+        if (detail?.id) detailsById.set(String(detail.id), detail);
+      }
+    } catch (error) {
+      console.warn("Pixly Scout: Brave Local POIs enrichment skipped", error);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }));
+
+  return rows.map((row: any) => {
+    const detail = detailsById.get(String(row?.id || ""));
+    if (!detail) return row;
+    return {
+      ...row,
+      ...detail,
+      rating: detail.rating || row.rating,
+      contact: detail.contact || row.contact,
+      postal_address: detail.postal_address || row.postal_address,
+      profiles: detail.profiles || row.profiles,
+      categories: detail.categories?.length ? detail.categories : row.categories,
+    };
+  });
+}
+
 async function auditProspects(rows: any[], limit = rows.length) {
   const output: any[] = [];
   const rowsToAudit = rows.slice(0, limit);
@@ -91,7 +139,7 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v5:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v6:${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
@@ -106,10 +154,11 @@ export async function GET(request: NextRequest) {
       try { data = await parseProviderJson(response, "Brave Place Search"); }
       catch (error: any) { console.error("Brave Place Search parse error", error); return errorResponse(error?.message || "Brave Place Search devolvió una respuesta inválida."); }
       if (!response.ok) return errorResponse(`Brave Place Search respondió HTTP ${response.status}. Revisa la clave, el plan Search y la cuota.`);
-      const baseProspects = resultsToProspects(data.results, q, city);
+      const enrichedResults = await enrichBraveResults(data.results, braveKey);
+      const baseProspects = resultsToProspects(enrichedResults, q, city);
       const auditedProspects = await auditProspects(baseProspects, 6);
       const prospects = [...auditedProspects, ...baseProspects.slice(6)];
-      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Se auditaron hasta 6 sitios para evitar tiempos de espera.` };
+      const result = { mode: "live", prospects, nextPageToken: null, usage: { google: 0, brave: 1 }, notice: `Brave Place Search devolvió ${prospects.length} empresas. Se enriquecieron datos de rating y se auditaron hasta 6 sitios para evitar tiempos de espera.` };
       if (prospects.length) await setCache(cacheKey, { ...result, usage: { google: 0, brave: 0 } }, 1000 * 60 * 60 * 12);
       return NextResponse.json(result);
     } catch (error: any) {
