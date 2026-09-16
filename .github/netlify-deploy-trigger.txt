@@ -1,1 +1,0 @@
-deploy rating display patch retry 2
