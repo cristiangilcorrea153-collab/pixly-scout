@@ -9,6 +9,9 @@ on:
       - migration/cloudflare-workers
       - main
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,8 +32,20 @@ jobs:
           node-version: 22.16.0
           cache: pnpm
 
-      - name: Install dependencies
+      - name: Install dependencies and refresh lockfile
         run: pnpm install --no-frozen-lockfile
+
+      - name: Commit refreshed lockfile
+        run: |
+          if git diff --quiet -- pnpm-lock.yaml; then
+            echo "pnpm-lock.yaml is already up to date"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "chore: refresh pnpm lockfile"
+            git push
+          fi
 
       - name: Check vinext compatibility
         run: pnpm exec vinext check
