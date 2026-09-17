@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "next dev",
     "dev:vinext": "vinext dev",
-    "build": "node scripts/patch-rating-enrichment.mjs && node scripts/patch-b2b-mode.mjs && node scripts/patch-commercial-hardening.mjs && vinext build",
+    "build": "pnpm run build:vinext",
+    "build:vinext": "node scripts/patch-rating-enrichment.mjs && node scripts/patch-b2b-mode.mjs && node scripts/patch-commercial-hardening.mjs && vinext build",
     "build:next": "node scripts/patch-rating-enrichment.mjs && node scripts/patch-b2b-mode.mjs && node scripts/patch-commercial-hardening.mjs && next build --webpack",
     "start": "next start",
     "start:vinext": "wrangler dev --config dist/pixly-scout/wrangler.json",
