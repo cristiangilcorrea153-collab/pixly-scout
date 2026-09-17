@@ -1,4 +1,4 @@
-import { getStore } from "@netlify/blobs";
+import { env } from "cloudflare:workers";
 
 export type Activity = { at: string; type: string; detail: string };
 export type SavedProspect = Record<string, unknown> & {
@@ -7,53 +7,81 @@ export type SavedProspect = Record<string, unknown> & {
   history?: Activity[];
 };
 
-const store = () => getStore({ name: "pixly-scout-data", consistency: "strong" });
+type StoredValue = {
+  kind: "prospect" | "cache";
+  value: unknown;
+  updatedAt: number;
+};
+
+function db() {
+  return env.DB;
+}
+
+async function getValue<T>(key: string) {
+  const row = await db().prepare("SELECT value FROM scout_store WHERE key = ?1").bind(key).first<{ value: string }>();
+  if (!row) return null;
+  try { return JSON.parse(row.value) as T; }
+  catch (error) {
+    console.error("Pixly Scout: invalid D1 value", key, error);
+    return null;
+  }
+}
+
+async function setValue(key: string, value: StoredValue) {
+  await db().prepare(
+    "INSERT INTO scout_store (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+  ).bind(key, JSON.stringify(value), value.updatedAt).run();
+}
 
 export async function listProspects() {
-  const entries = await store().list({ prefix: "prospect:" });
-  const rows = await Promise.all(entries.blobs.map(async (blob) => {
+  const { results } = await db().prepare(
+    "SELECT value FROM scout_store WHERE key LIKE 'prospect:%' ORDER BY updated_at DESC",
+  ).all<{ value: string }>();
+
+  const rows = results.map((row) => {
     try {
-      return await store().get(blob.key, { type: "json" }) as SavedProspect | null;
+      const stored = JSON.parse(row.value) as StoredValue;
+      return stored.value as SavedProspect;
     } catch (error) {
-      console.error("Pixly Scout: corrupted prospect blob skipped", blob.key, error);
+      console.error("Pixly Scout: corrupted prospect row skipped", error);
       return null;
     }
-  }));
-  return rows.filter(Boolean).sort((a, b) => String(b?.updatedAt || "").localeCompare(String(a?.updatedAt || "")));
+  });
+
+  return rows.filter(Boolean) as SavedProspect[];
 }
 
 export async function getProspect(id: string) {
-  try {
-    return await store().get(`prospect:${id}`, { type: "json" }) as SavedProspect | null;
-  } catch (error) {
-    console.error("Pixly Scout: corrupted prospect blob", id, error);
-    return null;
-  }
+  const stored = await getValue<StoredValue>(`prospect:${id}`);
+  return (stored?.value as SavedProspect | undefined) ?? null;
 }
 
 export async function saveProspect(prospect: SavedProspect, activity?: Activity) {
   const previous = await getProspect(prospect.placeId);
   const history = [...(previous?.history || []), ...(activity ? [activity] : [])].slice(-100);
   const next = { ...previous, ...prospect, history, updatedAt: new Date().toISOString() };
-  await store().setJSON(`prospect:${prospect.placeId}`, next);
+  await setValue(`prospect:${prospect.placeId}`, { kind: "prospect", value: next, updatedAt: Date.now() });
   return next;
 }
 
-export async function deleteProspect(id: string) { await store().delete(`prospect:${id}`); }
+export async function deleteProspect(id: string) {
+  await db().prepare("DELETE FROM scout_store WHERE key = ?1").bind(`prospect:${id}`).run();
+}
 
 export async function getCache<T>(key: string) {
-  try {
-    const value = await store().get(`cache:${key}`, { type: "json" }) as { expiresAt: number; data: T } | null;
-    return value && value.expiresAt > Date.now() ? value.data : null;
-  } catch (error) {
-    // A partially-written/corrupt cache must never break /api/search. Treat it
-    // as a miss so the provider can rebuild a clean cache entry.
-    console.error("Pixly Scout: invalid cache entry, rebuilding", key, error);
-    try { await store().delete(`cache:${key}`); } catch (deleteError) { console.error("Pixly Scout: could not delete invalid cache", key, deleteError); }
+  const stored = await getValue<StoredValue>(`cache:${key}`);
+  const value = stored?.value as { expiresAt: number; data: T } | undefined;
+  if (!value || value.expiresAt <= Date.now()) {
+    if (stored) await db().prepare("DELETE FROM scout_store WHERE key = ?1").bind(`cache:${key}`).run();
     return null;
   }
+  return value.data;
 }
 
 export async function setCache<T>(key: string, data: T, ttlMs = 1000 * 60 * 60 * 24) {
-  await store().setJSON(`cache:${key}`, { expiresAt: Date.now() + ttlMs, data });
+  await setValue(`cache:${key}`, {
+    kind: "cache",
+    value: { expiresAt: Date.now() + ttlMs, data },
+    updatedAt: Date.now(),
+  });
 }
