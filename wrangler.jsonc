@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pixly-scout",
+  "compatibility_date": "2026-09-17",
+  "main": "vinext/server/app-router-entry",
+  "preview_urls": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pixly-scout-data",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "preview_database_id": "pixly-scout-local",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "compatibility_flags": ["nodejs_compat"]
+}
