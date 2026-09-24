@@ -404,26 +404,78 @@ export async function GET(request: NextRequest) {
   if (!googleKey) return errorResponse("No hay proveedor de búsqueda configurado. Define BRAVE_SEARCH_API_KEY o GOOGLE_PLACES_API_KEY.", 503);
   const body: any = { textQuery: `${q} en ${city}`, pageSize: 20, languageCode: "es", regionCode: "CL" };
   if (pageToken) body.pageToken = pageToken;
+
+  const braveFallback = async (googleProblem: string) => {
+    if (!braveKey || pageToken) return null;
+    try {
+      const { results, fallbackUsed } = await searchBraveWithRatingFallback(braveKey, q, city);
+      const prospects = resultsToProspects(results, q, city);
+      if (!prospects.length) return null;
+      return NextResponse.json({
+        mode: "live",
+        prospects,
+        nextPageToken: null,
+        usage: { google: 1, brave: fallbackUsed ? 2 : 1 },
+        notice: `${googleProblem} Se usó Brave como respaldo y se encontraron ${prospects.length} empresas. Puedes analizarlas con “Reanalizar selección”.`,
+      });
+    } catch (fallbackError) {
+      console.error("Pixly Scout: Brave fallback failed", fallbackError);
+      return null;
+    }
+  };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
     const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
-      method: "POST", headers: { "content-type": "application/json", "X-Goog-Api-Key": googleKey, "X-Goog-FieldMask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.googleMapsUri,businessStatus,nextPageToken" },
-      body: JSON.stringify(body)
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Goog-Api-Key": googleKey,
+        "X-Goog-FieldMask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.googleMapsUri,businessStatus,nextPageToken",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
     });
     let data: any;
-    try { data = await parseProviderJson(response, "Google Places"); }
-    catch (error: any) { console.error("Google Places parse error", error); return errorResponse(error?.message || "Google Places devolvió una respuesta inválida."); }
-    if (!response.ok) return errorResponse(`Google Places respondió HTTP ${response.status}.`);
-    const baseProspects = (data.places || []).map((p: any) => {
+    try {
+      data = await parseProviderJson(response, "Google Places");
+    } catch (error: any) {
+      console.error("Google Places parse error", error);
+      const fallback = await braveFallback(error?.message || "Google Places devolvió una respuesta inválida.");
+      return fallback || errorResponse(error?.message || "Google Places devolvió una respuesta inválida.");
+    }
+
+    if (!response.ok) {
+      const providerMessage = String(data?.error?.message || "").trim();
+      const googleProblem = `Google Places respondió HTTP ${response.status}${providerMessage ? `: ${providerMessage}` : "."}`;
+      console.error("Google Places provider error", response.status, providerMessage);
+      const fallback = await braveFallback(googleProblem);
+      return fallback || errorResponse(googleProblem, response.status >= 400 && response.status < 500 ? 400 : 502);
+    }
+
+    const prospects = (data.places || []).map((p: any) => {
       const rating = Number(p.rating || 0), reviews = Number(p.userRatingCount || 0);
       const base: any = { placeId: p.id, name: p.displayName?.text || "Empresa", category: p.primaryTypeDisplayName?.text || p.types?.[0]?.replaceAll("_", " ") || q, address: p.formattedAddress || "", city, latitude: p.location?.latitude, longitude: p.location?.longitude, rating, reviews, phone: p.internationalPhoneNumber || p.nationalPhoneNumber, website: p.websiteUri, mapsUrl: p.googleMapsUri, capacityScore: Math.min(100, (reviews >= 100 ? 34 : reviews >= 25 ? 20 : 8) + (rating >= 4.5 ? 20 : rating >= 4.1 ? 15 : 8) + (p.websiteUri ? 15 : 0) + 10), estimatedBudget: "Desde $300.000 CLP/mes", recommendedService: "Pixly Founder · USD 1.147", reason: "Resultado obtenido desde Google Places.", status: "nuevo", source: "Google Places", contactConfidence: "media" };
       return { ...base, ...definitiveScores(base), ...buildRecommendations(`${q} ${base.category}`, base) };
     });
-    const auditedProspects = await auditProspects(baseProspects, 6);
-    const prospects = [...auditedProspects, ...baseProspects.slice(6)];
-    return NextResponse.json({ mode: "live", prospects, nextPageToken: data.nextPageToken || null, usage: { google: 1, brave: 0 }, notice: `Google Places devolvió ${prospects.length} empresas. Se auditaron hasta 6 sitios para evitar tiempos de espera.` });
-  } catch (error) {
+
+    return NextResponse.json({
+      mode: "live",
+      prospects,
+      nextPageToken: data.nextPageToken || null,
+      usage: { google: 1, brave: 0 },
+      notice: `Google Places devolvió ${prospects.length} empresas con sus calificaciones. Usa “Reanalizar selección” para ejecutar la auditoría detallada de sus sitios.`,
+    });
+  } catch (error: any) {
     console.error("Google Places request failed", error);
-    return errorResponse("No fue posible conectar con Google Places.");
+    const googleProblem = error?.name === "AbortError"
+      ? "Google Places tardó más de 12 segundos en responder."
+      : "No fue posible conectar con Google Places.";
+    const fallback = await braveFallback(googleProblem);
+    return fallback || errorResponse(googleProblem);
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
