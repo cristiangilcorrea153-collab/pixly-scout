@@ -964,6 +964,15 @@ export default function LeadIntelligence() {
             <Eraser />Limpiar
           </Button>
         </div>
+        {notice && (
+          <div
+            role="status"
+            className={`mt-3 rounded-xl border px-4 py-3 text-sm ${notice.includes("Se usó Brave como respaldo") ? "border-amber-400/30 bg-amber-400/10 text-amber-100" : "border-cyan-400/20 bg-cyan-400/5 text-cyan-100"}`}
+          >
+            <span className="font-semibold">{notice.includes("Se usó Brave como respaldo") ? "Respaldo activo: " : "Resultado: "}</span>
+            {notice}
+          </div>
+        )}
         {(usage.google>0||usage.brave>0) && <p className="mt-2 text-right text-xs text-muted-foreground">Consumo de esta sesión: Google Places {usage.google} · Brave Search {usage.brave}</p>}
         {!!items.length && <p className="mt-1 text-right text-xs text-cyan-300">Analizar {selectedIds.size} seleccionados consumirá hasta {selectedIds.size * 2} consultas Brave. La auditoría inicial y “Cargar 20 más” no consumen Brave.</p>}
       </section>
@@ -1215,14 +1224,6 @@ export default function LeadIntelligence() {
             </div>
           )}
         </div>
-        {notice && (
-          <div
-            role="status"
-            className="mt-3 rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-4 py-2 text-sm text-cyan-100"
-          >
-            {notice}
-          </div>
-        )}
       </section>
 
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto border-[#343654] bg-[#0f1020]"><DialogHeader><DialogTitle className="flex items-center gap-2"><History className="size-5 text-cyan-300"/>Historial de búsquedas</DialogTitle></DialogHeader><div className="space-y-3"><div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[.03] p-3 text-sm text-muted-foreground">Se registra nicho + ciudad + comuna para evitar repetir búsquedas por accidente. Se guarda localmente y no consume API.</div>{!searchHistory.length?<div className="rounded-xl border p-6 text-center text-sm text-muted-foreground">Todavía no hay búsquedas.</div>:searchHistory.map((entry)=><div key={entry.id} className="rounded-xl border p-4"><div className="flex flex-col gap-3 md:flex-row md:justify-between"><div><div className="font-semibold">{entry.query}</div><div className="text-sm text-muted-foreground">{entry.city} · {entry.commune}</div><div className="mt-1 text-xs text-muted-foreground">{new Date(entry.searchedAt).toLocaleString("es-CL")} · {entry.resultCount} resultados · Brave {entry.braveRequests} · Google {entry.googleRequests}</div></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>loadHistoryEntry(entry)}><RotateCcw/>Cargar</Button><Button size="sm" onClick={()=>repeatHistoryEntry(entry)}><Search/>Repetir</Button><Button size="icon-sm" variant="ghost" onClick={()=>deleteHistoryEntry(entry.id)}><Trash2/></Button></div></div></div>)}{!!searchHistory.length&&<div className="flex justify-end"><Button size="sm" variant="ghost" className="text-pink-400" onClick={clearSearchHistory}><Trash2/>Borrar historial</Button></div>}</div></DialogContent></Dialog>
