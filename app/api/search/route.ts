@@ -377,7 +377,7 @@ export async function GET(request: NextRequest) {
   const pageToken = request.nextUrl.searchParams.get("pageToken")?.trim() || "";
   const braveKey = process.env.BRAVE_SEARCH_API_KEY;
   const googleKey = process.env.GOOGLE_PLACES_API_KEY;
-  const provider = (process.env.SEARCH_PROVIDER || "brave").toLowerCase();
+  const provider = (process.env.SEARCH_PROVIDER || (googleKey ? "google" : "brave")).toLowerCase();
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
