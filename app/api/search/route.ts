@@ -432,7 +432,7 @@ export async function GET(request: NextRequest) {
       headers: {
         "content-type": "application/json",
         "X-Goog-Api-Key": googleKey,
-        "X-Goog-FieldMask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.googleMapsUri,businessStatus,nextPageToken",
+        "X-Goog-FieldMask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.businessStatus,nextPageToken",
       },
       body: JSON.stringify(body),
       signal: controller.signal,
