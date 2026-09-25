@@ -282,7 +282,7 @@ function whatsappNumberFromCandidates(candidates: string[], html: string, phone?
     : undefined;
 }
 
-export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
+export async function analyzeWebsite(value: string, fallbackPhone?: string): Promise<WebsiteAnalysis> {
   const url = safeUrl(value);
   if (!url) throw new Error("Sitio web no válido.");
 
@@ -383,7 +383,7 @@ export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
     !social("linkedin.com") && "LinkedIn no está enlazado desde el sitio oficial; se debe validar si es relevante para su público.",
   ].filter(Boolean) as string[];
 
-  const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0];
+  const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0] || fallbackPhone;
   const whatsappNumber = whatsappNumberFromCandidates(links, html, phone);
   const allProblems = [...aestheticProblems, ...navigationProblems, ...mobileProblems, ...conversionProblems, ...seoProblems, ...socialProblems];
   return {
