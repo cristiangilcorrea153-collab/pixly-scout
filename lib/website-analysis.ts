@@ -227,11 +227,59 @@ async function download(url: URL) {
 }
 
 function linksFrom(html: string, base: URL) {
-  return [...html.matchAll(/href=["']([^"']+)["']/gi)]
-    .map((match) => {
-      try { return new URL(match[1], base).toString(); } catch { return ""; }
+  const decoded = html
+    .replace(/&amp;/gi, "&")
+    .replace(/\\\//g, "/")
+    .replace(/&#x2F;|&#47;/gi, "/");
+  const values = [
+    ...[...decoded.matchAll(/(?:href|data-href|data-url|data-link)=["']([^"']+)["']/gi)].map((match) => match[1]),
+    ...[...decoded.matchAll(/https?:\/\/[^\s"'<>\\)]+/gi)].map((match) => match[0]),
+  ];
+  return [...new Set(values
+    .map((value) => {
+      try { return new URL(value, base).toString(); } catch { return ""; }
     })
-    .filter(Boolean);
+    .filter(Boolean))];
+}
+
+function normalizeChileanWhatsapp(value: string | undefined) {
+  if (!value) return undefined;
+  let digits = value.replace(/\D/g, "");
+  if (digits.startsWith("0056")) digits = digits.slice(2);
+  if (digits.startsWith("0") && digits.length === 10) digits = digits.slice(1);
+  if (/^9\d{8}$/.test(digits)) digits = `56${digits}`;
+  return /^56\d{9}$/.test(digits) ? digits : undefined;
+}
+
+function whatsappNumberFromCandidates(candidates: string[], html: string, phone?: string) {
+  const whatsappCandidates = candidates.filter((value) =>
+    /wa\.me|wa\.link|whatsapp\.com|whatsapp:|whatsapp/i.test(value),
+  );
+  const decodedHtml = (() => {
+    try { return decodeURIComponent(html.replace(/&amp;/gi, "&").replace(/\\\//g, "/")); }
+    catch { return html.replace(/&amp;/gi, "&").replace(/\\\//g, "/"); }
+  })();
+  const texts = [...whatsappCandidates, ...[...decodedHtml.matchAll(/(?:wa\.me|whatsapp\.com|whatsapp:)[^\s"'<>]{0,240}/gi)].map((match) => match[0])];
+
+  for (const text of texts) {
+    let decoded = text;
+    try { decoded = decodeURIComponent(text); } catch {}
+    const matches = [
+      decoded.match(/(?:phone|number|jid|user|contact)=\+?([0-9]{9,15})/i)?.[1],
+      decoded.match(/wa\.me\/(?:send\/)?\+?([0-9]{9,15})/i)?.[1],
+      decoded.match(/whatsapp\.com\/(?:send|message)\/\+?([0-9]{9,15})/i)?.[1],
+    ];
+    for (const match of matches) {
+      const normalized = normalizeChileanWhatsapp(match);
+      if (normalized) return normalized;
+    }
+  }
+
+  // Algunos widgets ocultan el destino en JavaScript o tras una redirección.
+  // Si el canal de WhatsApp está comprobado, reutilizamos el teléfono chileno público.
+  return whatsappCandidates.length || /whatsapp/i.test(decodedHtml)
+    ? normalizeChileanWhatsapp(phone)
+    : undefined;
 }
 
 export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
@@ -259,7 +307,7 @@ export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
   )];
   const social = (domain: string) => links.find((href) => href.toLowerCase().includes(domain));
   const tel = links.find((href) => href.toLowerCase().startsWith("tel:"));
-  const whatsapp = links.find((href) => /wa\.me|api\.whatsapp\.com|whatsapp\.com\/send/i.test(href));
+  const whatsapp = links.find((href) => /wa\.me|wa\.link|api\.whatsapp\.com|web\.whatsapp\.com|whatsapp\.com|whatsapp:/i.test(href));
   const titleText = home.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim() || "";
   const descriptionText = home.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)/i)?.[1]?.trim()
     || home.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i)?.[1]?.trim() || "";
@@ -336,14 +384,7 @@ export async function analyzeWebsite(value: string): Promise<WebsiteAnalysis> {
   ].filter(Boolean) as string[];
 
   const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0];
-  let whatsappNumber: string | undefined;
-  if (whatsapp) {
-    try {
-      const whatsappUrl = new URL(whatsapp);
-      const candidate = whatsappUrl.hostname.includes("wa.me") ? whatsappUrl.pathname.replace(/\D/g, "") : (whatsappUrl.searchParams.get("phone") || "").replace(/\D/g, "");
-      if (/^56\d{9}$/.test(candidate)) whatsappNumber = candidate;
-    } catch { /* Enlace sin número chileno válido. */ }
-  }
+  const whatsappNumber = whatsappNumberFromCandidates(links, html, phone);
   const allProblems = [...aestheticProblems, ...navigationProblems, ...mobileProblems, ...conversionProblems, ...seoProblems, ...socialProblems];
   return {
     contacts: {
