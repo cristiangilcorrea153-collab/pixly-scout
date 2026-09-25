@@ -944,7 +944,7 @@ export default function LeadIntelligence() {
             <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
             <Input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { resetVisibleSearchResults(); setQuery(e.target.value); }}
               className="h-10 pl-9"
               aria-label="Rubro o tipo de empresa"
               placeholder="Rubro: clínicas, inmobiliarias..."
