@@ -5,12 +5,12 @@ import { isAuthenticated } from "@/lib/auth";
 
 export async function POST(request:NextRequest){
   if(!await isAuthenticated())return NextResponse.json({error:"No autorizado"},{status:401});
-  const {website,name,city,category,capacityScore}=await request.json() as {website?:string;name?:string;city?:string;category?:string;capacityScore?:number};
+  const {website,name,city,category,capacityScore,phone,websiteOnly}=await request.json() as {website?:string;name?:string;city?:string;category?:string;capacityScore?:number;phone?:string;websiteOnly?:boolean};
   if(!website&&!name)return NextResponse.json({error:"Se necesita un sitio web o el nombre de la empresa."},{status:400});
   try{
     // Always audit the official website first. This is free of Brave Search API calls.
-    const site=website?await analyzeWebsite(website).catch(()=>null):null;
-    const publicProfiles=name?await searchPublicProfilesOptimized(name,city||"Chile",website,{
+    const site=website?await analyzeWebsite(website,phone).catch(()=>null):null;
+    const publicProfiles=!websiteOnly&&name?await searchPublicProfilesOptimized(name,city||"Chile",website,{
       linkedin:!site?.contacts.linkedin,
       social:!site?.contacts.instagram||!site?.contacts.facebook,
       email:!site?.contacts.email,
