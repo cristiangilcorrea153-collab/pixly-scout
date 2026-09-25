@@ -407,6 +407,15 @@ export default function LeadIntelligence() {
   }, []);
 
   function persistSearchHistory(next:SearchHistoryEntry[]) { setSearchHistory(next); try { window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next.slice(0,100))); } catch {} }
+  function resetVisibleSearchResults() {
+    setItems([]);
+    setSelected(null);
+    setSelectedIds(new Set());
+    setFailedIds(new Set());
+    setNextPageToken(null);
+    setSource("idle");
+    setNotice("");
+  }
   async function search(force=false) {
     if (!query.trim() || !city || !commune) return;
     if (!force && alreadySearched) { setHistoryOpen(true); setNotice("Esta combinación de nicho + ciudad + comuna ya fue buscada. Revisa el Historial antes de volver a gastar una búsqueda."); return; }
@@ -782,9 +791,30 @@ export default function LeadIntelligence() {
     setNotice(`${data.prospects?.length||0} prospectos guardados cargados.`);
   }
   async function deleteSelectedProspect() {
-    if(!selected)return; const response=await fetch(`/api/prospects?id=${encodeURIComponent(selected.placeId)}`,{method:"DELETE"});
-    if(!response.ok){setNotice("No fue posible eliminar el prospecto.");return;}
-    setItems((current)=>current.filter((item)=>item.placeId!==selected.placeId)); setDetailOpen(false); setSelected(null); setNotice("Prospecto eliminado de la base.");
+    if (!selected) return;
+    const prospectToDelete = selected;
+    const wasPersisted = source === "saved" || Boolean(prospectToDelete.history?.length);
+    setItems((current) => current.filter((item) => item.placeId !== prospectToDelete.placeId));
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      next.delete(prospectToDelete.placeId);
+      return next;
+    });
+    setDetailOpen(false);
+    setSelected(null);
+
+    if (!wasPersisted) {
+      setNotice("Prospecto eliminado de la lista actual.");
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/prospects?id=${encodeURIComponent(prospectToDelete.placeId)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error();
+      setNotice("Prospecto eliminado de la base y de la lista actual.");
+    } catch {
+      setNotice("El prospecto se quitó de la lista actual, pero no fue posible eliminar su copia guardada.");
+    }
   }
   async function runBatch(ids:Set<string>) {
     const targets=items.filter((item)=>ids.has(item.placeId));
@@ -922,7 +952,7 @@ export default function LeadIntelligence() {
           </label>
           <div className="relative">
             <MapPin className="pointer-events-none absolute left-3 top-3 z-10 size-4 text-muted-foreground" />
-            <Select value={city} onValueChange={(value) => { setCity(value); setCommune(""); }}>
+            <Select value={city} onValueChange={(value) => { resetVisibleSearchResults(); setCity(value); setCommune(""); }}>
               <SelectTrigger className="h-10 w-full pl-9" aria-label="Ciudad de Chile">
                 <SelectValue placeholder="Selecciona una ciudad" />
               </SelectTrigger>
@@ -935,7 +965,7 @@ export default function LeadIntelligence() {
               </SelectContent>
             </Select>
           </div>
-          <Select value={commune} onValueChange={setCommune} disabled={!city}>
+          <Select value={commune} onValueChange={(value) => { resetVisibleSearchResults(); setCommune(value); }} disabled={!city}>
             <SelectTrigger className="h-10 w-full" aria-label="Comuna">
               <SelectValue placeholder={city ? "Selecciona una comuna" : "Primero elige ciudad"} />
             </SelectTrigger>
