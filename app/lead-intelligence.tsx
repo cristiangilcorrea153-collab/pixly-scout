@@ -85,6 +85,7 @@ type Prospect = {
   source: string;
   contactConfidence: string;
   notes?: string;
+  websiteChecked?: boolean;
   capacityScore?: number;
   needScore?: number;
   contactabilityScore?: number;
@@ -732,6 +733,16 @@ export default function LeadIntelligence() {
   function open(p: Prospect) {
     setSelected(p);
     setDetailOpen(true);
+    if (p.website && !p.websiteChecked) {
+      void analyzeOne(p, undefined, true)
+        .then((next) => {
+          setItems((current) => current.map((item) => item.placeId === next.placeId ? next : item));
+          setSelected((current) => current?.placeId === next.placeId ? next : current);
+        })
+        .catch(() => {
+          // La ficha sigue disponible aunque el sitio no permita la inspección automática.
+        });
+    }
   }
   function changeStatus(value: string) {
     if (!selected) return;
@@ -739,11 +750,11 @@ export default function LeadIntelligence() {
     setSelected(next);
     setItems((v) => v.map((x) => (x.placeId === next.placeId ? next : x)));
   }
-  async function analyzeOne(prospect: Prospect, signal?: AbortSignal) {
+  async function analyzeOne(prospect: Prospect, signal?: AbortSignal, websiteOnly = false) {
     const r = await fetch("/api/analyze", {
       method: "POST", signal,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ website: prospect.website, name: prospect.name, city: prospect.city, category: prospect.category, capacityScore: prospect.capacityScore }),
+      body: JSON.stringify({ website: prospect.website, name: prospect.name, city: prospect.city, category: prospect.category, capacityScore: prospect.capacityScore, phone: prospect.phone, websiteOnly }),
     });
     const data: any = await r.json();
     if (!r.ok) throw new Error(data.error || "No fue posible analizar");
@@ -753,7 +764,7 @@ export default function LeadIntelligence() {
     const mergedContacts = { ...prospect, ...data.contacts, contactSources: {...prospect.contactSources,...data.contactSources}, phone: data.contacts?.phone || prospect.phone };
     const contactabilityScore = Math.min(100, (mergedContacts.phone ? 35 : 0) + (mergedContacts.email ? 25 : 0) + (mergedContacts.whatsapp ? 20 : 0) + (mergedContacts.website ? 10 : 0) + (mergedContacts.linkedin || mergedContacts.instagram || mergedContacts.facebook ? 5 : 0) + (mergedContacts.mapsUrl ? 5 : 0));
     setUsage((current)=>({google:current.google,brave:current.brave+(data.usage?.brave||0)}));
-    return { ...mergedContacts, ...data.recommendations, needScore, contactabilityScore, score: Math.round((prospect.capacityScore ?? 65) * .4 + needScore * .4 + contactabilityScore * .2), reason: data.recommendations?.problems?.join(" ") || `${prospect.reason} Auditoría: ${data.audit.summary}` } as Prospect;
+    return { ...mergedContacts, ...data.recommendations, websiteChecked: true, needScore, contactabilityScore, score: Math.round((prospect.capacityScore ?? 65) * .4 + needScore * .4 + contactabilityScore * .2), reason: data.recommendations?.problems?.join(" ") || `${prospect.reason} Auditoría: ${data.audit.summary}` } as Prospect;
   }
   async function analyze() {
     if (!selected) {
