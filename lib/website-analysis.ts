@@ -201,8 +201,13 @@ function safeUrl(value: string) {
     const host = url.hostname.toLowerCase();
     if (
       host === "localhost" ||
+      host === "0.0.0.0" ||
+      host === "[::1]" ||
+      host.includes(":") ||
       host.endsWith(".local") ||
-      /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+      host.endsWith(".internal") ||
+      host === "metadata.google.internal" ||
+      /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.100\.100\.)/.test(host)
     ) return null;
     return url;
   } catch {
@@ -214,13 +219,26 @@ async function download(url: URL) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: { "user-agent": "PixlyLeadIntelligence/1.0" },
-      redirect: "follow",
-    });
-    if (!response.ok) throw new Error("No se pudo abrir el sitio");
-    return (await response.text()).slice(0, 750000);
+    let current = safeUrl(url.toString());
+    if (!current) throw new Error("Sitio web no válido.");
+    for (let redirects = 0; redirects <= 3; redirects += 1) {
+      const response = await fetch(current, {
+        signal: controller.signal,
+        headers: { "user-agent": "PixlyLeadIntelligence/1.0" },
+        redirect: "manual",
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location || redirects === 3) throw new Error("El sitio redirige demasiadas veces.");
+        const next = safeUrl(new URL(location, current).toString());
+        if (!next) throw new Error("El sitio intentó redirigir a una dirección no permitida.");
+        current = next;
+        continue;
+      }
+      if (!response.ok) throw new Error("No se pudo abrir el sitio");
+      return (await response.text()).slice(0, 750000);
+    }
+    throw new Error("No se pudo abrir el sitio");
   } finally {
     clearTimeout(timer);
   }
