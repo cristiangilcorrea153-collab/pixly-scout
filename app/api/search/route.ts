@@ -348,7 +348,7 @@ async function auditProspects(rows: any[], limit = rows.length) {
     const batch = await Promise.all(rowsToAudit.slice(i, i + 6).map(async (prospect) => {
       if (!prospect.website) return prospect;
       try {
-        const site = await analyzeWebsite(prospect.website);
+        const site = await analyzeWebsite(prospect.website, prospect.phone);
         const contacts = {
           ...site.contacts,
           phone: site.contacts.phone || prospect.phone,
@@ -457,18 +457,21 @@ export async function GET(request: NextRequest) {
       return fallback || errorResponse(googleProblem, response.status >= 400 && response.status < 500 ? 400 : 502);
     }
 
-    const prospects = (data.places || []).map((p: any) => {
+    const baseProspects = (data.places || []).map((p: any) => {
       const rating = Number(p.rating || 0), reviews = Number(p.userRatingCount || 0);
       const base: any = { placeId: p.id, country, name: p.displayName?.text || "Empresa", category: p.primaryTypeDisplayName?.text || p.types?.[0]?.replaceAll("_", " ") || q, address: p.formattedAddress || "", city, latitude: p.location?.latitude, longitude: p.location?.longitude, rating, reviews, phone: p.internationalPhoneNumber || p.nationalPhoneNumber, website: p.websiteUri, mapsUrl: p.googleMapsUri, capacityScore: Math.min(100, (reviews >= 100 ? 34 : reviews >= 25 ? 20 : 8) + (rating >= 4.5 ? 20 : rating >= 4.1 ? 15 : 8) + (p.websiteUri ? 15 : 0) + 10), estimatedBudget: country === "CO" ? "Desde COP $1.500.000/mes" : "Desde $300.000 CLP/mes", recommendedService: "Pixly Founder · USD 1.147", reason: "Resultado obtenido desde Google Places.", status: "nuevo", source: "Google Places", contactConfidence: "media" };
       return { ...base, ...definitiveScores(base), ...buildRecommendations(`${q} ${base.category}`, base) };
     });
+
+    const auditedProspects = await auditProspects(baseProspects, 6);
+    const prospects = [...auditedProspects, ...baseProspects.slice(6)];
 
     return NextResponse.json({
       mode: "live",
       prospects,
       nextPageToken: data.nextPageToken || null,
       usage: { google: 1, brave: 0 },
-      notice: `Google Places devolvió ${prospects.length} empresas con sus calificaciones. Usa “Reanalizar selección” para ejecutar la auditoría detallada de sus sitios.`,
+      notice: `Google Places devolvió ${prospects.length} empresas con sus calificaciones. Scout verificó automáticamente los contactos y formularios de hasta 6 sitios; selecciona otras empresas y usa “Analizar selección” para completar las restantes.`,
     });
   } catch (error: any) {
     console.error("Google Places request failed", error);
