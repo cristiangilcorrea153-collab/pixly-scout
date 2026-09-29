@@ -226,11 +226,17 @@ async function download(url: URL) {
   }
 }
 
-function linksFrom(html: string, base: URL) {
-  const decoded = html
+function decodeContactHtml(html: string) {
+  return html
     .replace(/&amp;/gi, "&")
-    .replace(/\\\//g, "/")
-    .replace(/&#x2F;|&#47;/gi, "/");
+    .replace(/&commat;|&#64;|&#x40;/gi, "@")
+    .replace(/&#x2F;|&#47;/gi, "/")
+    .replace(/\\u0040/gi, "@")
+    .replace(/\\\//g, "/");
+}
+
+function linksFrom(html: string, base: URL) {
+  const decoded = decodeContactHtml(html);
   const values = [
     ...[...decoded.matchAll(/(?:href|data-href|data-url|data-link)=["']([^"']+)["']/gi)].map((match) => match[1]),
     ...[...decoded.matchAll(/https?:\/\/[^\s"'<>\\)]+/gi)].map((match) => match[0]),
@@ -242,13 +248,15 @@ function linksFrom(html: string, base: URL) {
     .filter(Boolean))];
 }
 
-function normalizeChileanWhatsapp(value: string | undefined) {
+function normalizeWhatsapp(value: string | undefined) {
   if (!value) return undefined;
   let digits = value.replace(/\D/g, "");
-  if (digits.startsWith("0056")) digits = digits.slice(2);
+  if (digits.startsWith("00")) digits = digits.slice(2);
   if (digits.startsWith("0") && digits.length === 10) digits = digits.slice(1);
   if (/^9\d{8}$/.test(digits)) digits = `56${digits}`;
-  return /^56\d{9}$/.test(digits) ? digits : undefined;
+  if (/^3\d{9}$/.test(digits)) digits = `57${digits}`;
+  if (/^56\d{9}$/.test(digits) || /^57\d{10}$/.test(digits)) return digits;
+  return undefined;
 }
 
 function whatsappNumberFromCandidates(candidates: string[], html: string, phone?: string) {
@@ -270,15 +278,15 @@ function whatsappNumberFromCandidates(candidates: string[], html: string, phone?
       decoded.match(/whatsapp\.com\/(?:send|message)\/\+?([0-9]{9,15})/i)?.[1],
     ];
     for (const match of matches) {
-      const normalized = normalizeChileanWhatsapp(match);
+      const normalized = normalizeWhatsapp(match);
       if (normalized) return normalized;
     }
   }
 
   // Algunos widgets ocultan el destino en JavaScript o tras una redirección.
-  // Si el canal de WhatsApp está comprobado, reutilizamos el teléfono chileno público.
+  // Si el canal de WhatsApp está comprobado, reutilizamos el teléfono público de Chile o Colombia.
   return whatsappCandidates.length || /whatsapp/i.test(decodedHtml)
-    ? normalizeChileanWhatsapp(phone)
+    ? normalizeWhatsapp(phone)
     : undefined;
 }
 
@@ -300,21 +308,27 @@ export async function analyzeWebsite(value: string, fallbackPhone?: string): Pro
   }
 
   const links = linksFrom(html, url);
+  const decodedHtml = decodeContactHtml(html);
+  const visibleText = decodedHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const emails = [...new Set(
-    (html.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
+    (decodedHtml.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
       .filter((email) => !/example|sentry|wixpress|domain/i.test(email))
       .filter((email) => !/\.(png|jpe?g|gif|svg|webp|avif|css|js|woff2?)$/i.test(email)),
   )];
   const social = (domain: string) => links.find((href) => href.toLowerCase().includes(domain));
   const tel = links.find((href) => href.toLowerCase().startsWith("tel:"));
   const whatsapp = links.find((href) => /wa\.me|wa\.link|api\.whatsapp\.com|web\.whatsapp\.com|whatsapp\.com|whatsapp:/i.test(href));
+  const plainPhone = visibleText.match(/\+?\s*(?:56|57)[\s().-]*(?:\d[\s().-]*){9,10}/)?.[0]?.trim();
+  const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0] || plainPhone || fallbackPhone;
+  const whatsappNumber = whatsappNumberFromCandidates(links, decodedHtml, phone);
   const titleText = home.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim() || "";
   const descriptionText = home.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)/i)?.[1]?.trim()
     || home.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i)?.[1]?.trim() || "";
   const hasTitle = titleText.length >= 3;
   const hasDescription = descriptionText.length >= 20;
   const hasViewport = /name=["']viewport["']/i.test(home);
-  const hasForm = /<form\b/i.test(html);
+  const hasEmbeddedForm = /<iframe\b[^>]*(?:form|contact|survey|appointment|booking|calendar|lead|kreed|highlevel|jotform|typeform|hubspot)/i.test(decodedHtml);
+  const hasForm = /<form\b/i.test(decodedHtml) || hasEmbeddedForm || /<input\b[^>]*(?:type=["\'](?:text|email|tel)|name=["\'][^"\']*(?:email|phone|nombre|name))/i.test(decodedHtml);
   const h1Count = (home.match(/<h1\b/gi) || []).length;
   const h2Count = (home.match(/<h2\b/gi) || []).length;
   const hasH1 = h1Count > 0;
@@ -333,7 +347,8 @@ export async function analyzeWebsite(value: string, fallbackPhone?: string): Pro
   const internalLinks = homeLinks.filter((href) => { try { return new URL(href).hostname === url.hostname; } catch { return false; } });
   const hasInteraction = /<button\b|details\b|accordion|carousel|swiper|slider|<video\b|<canvas\b|animation-name|@keyframes/i.test(home);
   const emptyLinks = (home.match(/<a\b[^>]*>\s*(?:<[^>]+>\s*)*<\/a>/gi) || []).length;
-  const hasFormLabels = !hasForm || /<label\b|aria-label=|aria-labelledby=/i.test(html);
+  const hasFormLabels = !hasForm || hasEmbeddedForm || /<label\b|aria-label=|aria-labelledby=/i.test(decodedHtml);
+  const hasContactInformation = Boolean(contactUrl || emails.length || phone || /contacto|contáctanos|escríbenos|necesitas asesoría|agendar cita/i.test(visibleText));
   const insecureLinks = links.filter((href) => href.startsWith("http://")).length;
 
   const aestheticProblems = [
@@ -359,9 +374,9 @@ export async function analyzeWebsite(value: string, fallbackPhone?: string): Pro
     !hasCta && "No se encontró una invitación clara para cotizar, reservar, comprar o contactar.",
     !hasForm && "No se encontró un formulario para transformar visitas en consultas.",
     hasForm && !hasFormLabels && "El formulario puede resultar confuso porque sus campos no están identificados claramente.",
-    !whatsapp && "No se encontró un acceso directo a WhatsApp desde el sitio.",
-    !tel && "No se encontró un teléfono presionable para llamar desde un celular.",
-    !contactUrl && "No se identificó una página de contacto o información empresarial fácilmente accesible.",
+    !whatsappNumber && "No se encontró un acceso directo a WhatsApp desde el sitio.",
+    !phone && "No se encontró un teléfono de contacto visible.",
+    !hasContactInformation && "No se identificó una página de contacto o información empresarial fácilmente accesible.",
   ].filter(Boolean) as string[];
   const seoProblems = [
     !hasTitle && "El resultado del sitio en Google no tiene un título claramente definido.",
@@ -383,8 +398,6 @@ export async function analyzeWebsite(value: string, fallbackPhone?: string): Pro
     !social("linkedin.com") && "LinkedIn no está enlazado desde el sitio oficial; se debe validar si es relevante para su público.",
   ].filter(Boolean) as string[];
 
-  const phone = tel?.replace(/^tel:/i, "").split(/[?;]/)[0] || fallbackPhone;
-  const whatsappNumber = whatsappNumberFromCandidates(links, html, phone);
   const allProblems = [...aestheticProblems, ...navigationProblems, ...mobileProblems, ...conversionProblems, ...seoProblems, ...socialProblems];
   return {
     contacts: {
