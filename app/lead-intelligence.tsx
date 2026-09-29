@@ -229,11 +229,15 @@ const statuses: Record<string, string> = {
   descartado: "Descartado",
 };
 
-type SearchHistoryEntry = { id:string; query:string; city:string; commune:string; searchedAt:string; resultCount:number; braveRequests:number; googleRequests:number; };
+type SearchHistoryEntry = { id:string; country?:string; query:string; city:string; commune:string; searchedAt:string; resultCount:number; braveRequests:number; googleRequests:number; };
 const SEARCH_HISTORY_KEY = "pixly-scout-search-history-v1";
-function searchHistoryKey(query:string, city:string, commune:string) { return [query.trim().toLowerCase(), city.trim().toLowerCase(), commune.trim().toLowerCase()].join("|"); }
+function searchHistoryKey(country:string, query:string, city:string, commune:string) { return [country.trim().toUpperCase(), query.trim().toLowerCase(), city.trim().toLowerCase(), commune.trim().toLowerCase()].join("|"); }
 function safeFileSlug(value:string) { return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0,70) || "busqueda"; }
-const cityCommunes: Record<string, string[]> = {
+const countryLocations: Record<string, { name:string; subdivisionLabel:string; cities:Record<string,string[]> }> = {
+  CL: {
+    name: "Chile",
+    subdivisionLabel: "comuna",
+    cities: {
   "Santiago": ["Santiago Centro", "Alhué", "Buin", "Calera de Tango", "Cerrillos", "Cerro Navia", "Colina", "Conchalí", "Curacaví", "El Bosque", "El Monte", "Estación Central", "Huechuraba", "Independencia", "Isla de Maipo", "La Cisterna", "La Florida", "La Granja", "La Pintana", "La Reina", "Lampa", "Las Condes", "Lo Barnechea", "Lo Espejo", "Lo Prado", "Macul", "Maipú", "María Pinto", "Melipilla", "Ñuñoa", "Padre Hurtado", "Paine", "Pedro Aguirre Cerda", "Peñaflor", "Peñalolén", "Pirque", "Providencia", "Pudahuel", "Puente Alto", "Quilicura", "Quinta Normal", "Recoleta", "Renca", "San Bernardo", "San Joaquín", "San José de Maipo", "San Miguel", "San Pedro", "San Ramón", "Talagante", "Tiltil", "Vitacura"],
   "Gran Valparaíso": ["Valparaíso", "Viña del Mar", "Concón", "Quilpué", "Villa Alemana"],
   "Gran Concepción": ["Concepción", "Talcahuano", "Hualpén", "Chiguayante", "San Pedro de la Paz", "Coronel", "Lota", "Penco", "Tomé"],
@@ -250,7 +254,26 @@ const cityCommunes: Record<string, string[]> = {
   "Arica": ["Arica"],
   "Copiapó": ["Copiapó", "Tierra Amarilla"],
   "Punta Arenas": ["Punta Arenas"],
+    },
+  },
+  CO: {
+    name: "Colombia",
+    subdivisionLabel: "localidad o barrio",
+    cities: {
+      "Bogotá": ["Usaquén", "Chapinero", "Santa Fe", "San Cristóbal", "Usme", "Tunjuelito", "Bosa", "Kennedy", "Fontibón", "Engativá", "Suba", "Barrios Unidos", "Teusaquillo", "Los Mártires", "Antonio Nariño", "Puente Aranda", "La Candelaria", "Rafael Uribe Uribe", "Ciudad Bolívar", "Sumapaz"],
+      "Medellín": ["El Poblado", "Laureles-Estadio", "Belén", "La América", "Guayabal", "Buenos Aires", "La Candelaria", "Castilla", "Robledo", "Aranjuez", "Manrique", "Popular", "Santa Cruz", "Villa Hermosa", "San Javier"],
+      "Cali": ["Granada", "San Antonio", "El Peñón", "Ciudad Jardín", "Valle del Lili", "Pance", "San Fernando", "Versalles", "La Flora", "Santa Mónica", "Aguablanca", "Centro"],
+      "Barranquilla": ["Riomar", "Norte-Centro Histórico", "Metropolitana", "Sur Occidente", "Sur Oriente", "Alto Prado", "El Prado", "Villa Santos", "Buenavista"],
+      "Cartagena": ["Bocagrande", "Centro Histórico", "Getsemaní", "Manga", "Castillogrande", "El Laguito", "Crespo", "La Boquilla", "Zona Industrial"],
+      "Bucaramanga": ["Cabecera del Llano", "Sotomayor", "Provenza", "Cañaveral", "Centro", "San Francisco", "Real de Minas", "Lagos del Cacique"],
+      "Pereira": ["Circunvalar", "Álamos", "Cerritos", "Cuba", "Centro", "Pinares", "Dosquebradas"],
+      "Manizales": ["Palogrande", "El Cable", "La Estrella", "Milán", "Centro", "Chipre", "Villamaría"],
+      "Santa Marta": ["El Rodadero", "Centro Histórico", "Bello Horizonte", "Pozos Colorados", "Mamatoco", "Taganga"],
+      "Cúcuta": ["Caobos", "La Riviera", "Centro", "Quinta Oriental", "La Playa", "Los Patios", "Villa del Rosario"],
+    },
+  },
 };
+
 
 function Score({ value }: { value: number }) {
   return (
@@ -350,6 +373,7 @@ export default function LeadIntelligence() {
   const [showScout, setShowScout] = useState(false);
   const [introLeaving, setIntroLeaving] = useState(false);
   const [query, setQuery] = useState("");
+  const [country, setCountry] = useState("CL");
   const [city, setCity] = useState("");
   const [commune, setCommune] = useState("");
   const [minRating, setMinRating] = useState("");
@@ -371,8 +395,10 @@ export default function LeadIntelligence() {
   const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const batchController = useRef<AbortController | null>(null);
-  const currentSearchKey = searchHistoryKey(query, city, commune);
-  const alreadySearched = searchHistory.some((entry) => searchHistoryKey(entry.query, entry.city, entry.commune) === currentSearchKey);
+  const activeLocationConfig = countryLocations[country] || countryLocations.CL;
+  const cityCommunes = activeLocationConfig.cities;
+  const currentSearchKey = searchHistoryKey(country, query, city, commune);
+  const alreadySearched = searchHistory.some((entry) => searchHistoryKey(entry.country || "CL", entry.query, entry.city, entry.commune) === currentSearchKey);
   const filtered = useMemo(
     () =>
       items.filter(
@@ -424,7 +450,7 @@ export default function LeadIntelligence() {
     try {
       const location = commune || city;
       const r = await fetch(
-        `/api/search?q=${encodeURIComponent(query)}&city=${encodeURIComponent(location)}`,
+        `/api/search?q=${encodeURIComponent(query)}&city=${encodeURIComponent(location)}&country=${encodeURIComponent(country)}`,
       );
       const raw = await r.text();
       let data: any = {};
@@ -438,8 +464,8 @@ export default function LeadIntelligence() {
       setNextPageToken(data.nextPageToken || null);
       setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));
       setSource(data.mode || "live");
-      const historyEntry:SearchHistoryEntry={id:Date.now().toString(),query:query.trim(),city,commune,searchedAt:new Date().toISOString(),resultCount:data.prospects?.length||0,braveRequests:data.usage?.brave||0,googleRequests:data.usage?.google||0};
-      persistSearchHistory([historyEntry,...searchHistory.filter((entry)=>searchHistoryKey(entry.query,entry.city,entry.commune)!==currentSearchKey)]);
+      const historyEntry:SearchHistoryEntry={id:Date.now().toString(),country,query:query.trim(),city,commune,searchedAt:new Date().toISOString(),resultCount:data.prospects?.length||0,braveRequests:data.usage?.brave||0,googleRequests:data.usage?.google||0};
+      persistSearchHistory([historyEntry,...searchHistory.filter((entry)=>searchHistoryKey(entry.country || "CL",entry.query,entry.city,entry.commune)!==currentSearchKey)]);
       setNotice(data.notice || (data.prospects?.length ? "" : "No se encontraron empresas que cumplan el perfil Pixly."));
     } finally {
       setLoading(false);
@@ -451,7 +477,7 @@ export default function LeadIntelligence() {
     setLoading(true);
     try {
       const location = commune || city;
-      const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&city=${encodeURIComponent(location)}&pageToken=${encodeURIComponent(nextPageToken)}`);
+      const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&city=${encodeURIComponent(location)}&country=${encodeURIComponent(country)}&pageToken=${encodeURIComponent(nextPageToken)}`);
       const raw = await r.text();
       let data: any = {};
       try { data = raw ? JSON.parse(raw) : {}; } catch { throw new Error(`El servidor devolvió una respuesta no válida (HTTP ${r.status}).`); }
@@ -523,10 +549,10 @@ export default function LeadIntelligence() {
     XLSX.writeFile(book, `pixly-scout-${new Date().toISOString().slice(0,10)}.xlsx`);
   }
 
-  function loadHistoryEntry(entry:SearchHistoryEntry){setQuery(entry.query);setCity(entry.city);setCommune(entry.commune);setHistoryOpen(false);setNotice("Búsqueda cargada desde el historial. Pulsa Buscar empresas para repetirla.");}
+  function loadHistoryEntry(entry:SearchHistoryEntry){setCountry(entry.country || "CL");setQuery(entry.query);setCity(entry.city);setCommune(entry.commune);setHistoryOpen(false);setNotice("Búsqueda cargada desde el historial. Pulsa Buscar empresas para repetirla.");}
   function deleteHistoryEntry(id:string){persistSearchHistory(searchHistory.filter((entry)=>entry.id!==id));}
   function clearSearchHistory(){persistSearchHistory([]);}
-  async function repeatHistoryEntry(entry:SearchHistoryEntry){setQuery(entry.query);setCity(entry.city);setCommune(entry.commune);setHistoryOpen(false);setLoading(true);try{const location=entry.commune||entry.city;const r=await fetch(`/api/search?q=${encodeURIComponent(entry.query)}&city=${encodeURIComponent(location)}`);const data:any=await r.json();if(!r.ok)throw new Error(data.error||"No fue posible repetir la búsqueda.");setItems(data.prospects||[]);setSelected(data.prospects?.[0]||null);setSelectedIds(new Set());setNextPageToken(data.nextPageToken||null);setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));setSource(data.mode||"live");const repeated={...entry,id:Date.now().toString(),searchedAt:new Date().toISOString(),resultCount:data.prospects?.length||0,braveRequests:data.usage?.brave||0,googleRequests:data.usage?.google||0};persistSearchHistory([repeated,...searchHistory.filter((item)=>searchHistoryKey(item.query,item.city,item.commune)!==searchHistoryKey(entry.query,entry.city,entry.commune))]);setNotice(data.notice||"Búsqueda repetida correctamente.");}catch(error:any){setNotice(error.message||"No fue posible repetir la búsqueda.");}finally{setLoading(false);}}
+  async function repeatHistoryEntry(entry:SearchHistoryEntry){const entryCountry=entry.country || "CL";setCountry(entryCountry);setQuery(entry.query);setCity(entry.city);setCommune(entry.commune);setHistoryOpen(false);setLoading(true);try{const location=entry.commune||entry.city;const r=await fetch(`/api/search?q=${encodeURIComponent(entry.query)}&city=${encodeURIComponent(location)}&country=${encodeURIComponent(entryCountry)}`);const data:any=await r.json();if(!r.ok)throw new Error(data.error||"No fue posible repetir la búsqueda.");setItems(data.prospects||[]);setSelected(data.prospects?.[0]||null);setSelectedIds(new Set());setNextPageToken(data.nextPageToken||null);setUsage((current)=>({google:current.google+(data.usage?.google||0),brave:current.brave+(data.usage?.brave||0)}));setSource(data.mode||"live");const repeated={...entry,country:entryCountry,id:Date.now().toString(),searchedAt:new Date().toISOString(),resultCount:data.prospects?.length||0,braveRequests:data.usage?.brave||0,googleRequests:data.usage?.google||0};persistSearchHistory([repeated,...searchHistory.filter((item)=>searchHistoryKey(item.country || "CL",item.query,item.city,item.commune)!==searchHistoryKey(entryCountry,entry.query,entry.city,entry.commune))]);setNotice(data.notice||"Búsqueda repetida correctamente.");}catch(error:any){setNotice(error.message||"No fue posible repetir la búsqueda.");}finally{setLoading(false);}}
   async function downloadPdf() {
     setNotice("Generando reporte PDF...");
     try {
@@ -946,11 +972,11 @@ export default function LeadIntelligence() {
             </h1>
           </div>
           <p className="max-w-xl text-sm text-muted-foreground">
-            Filtra capacidad comercial, necesidad digital y contactabilidad. Umbral mínimo estimado: $300.000 CLP mensuales.
+            Filtra capacidad comercial, necesidad digital y contactabilidad. Umbral mínimo estimado: {country === "CO" ? "COP $1.500.000 mensuales" : "$300.000 CLP mensuales"}.
           </p>
         </div>
         <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-cyan-400/10 bg-cyan-400/[.03] px-4 py-2 text-xs"><div className="flex items-center gap-2 text-muted-foreground"><History className="size-4 text-cyan-300"/><span>{searchHistory.length} búsquedas registradas en este navegador.</span>{alreadySearched&&<Badge variant="outline" className="border-amber-300/30 text-amber-300">Esta búsqueda ya existe</Badge>}</div><Button size="sm" variant="ghost" onClick={()=>setHistoryOpen(true)}>Ver historial</Button></div>
-        <div className="grid gap-3 rounded-2xl border bg-card/80 p-3 shadow-2xl shadow-black/20 sm:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_150px_auto_auto]">
+        <div className="grid gap-3 rounded-2xl border bg-card/80 p-3 shadow-2xl shadow-black/20 sm:grid-cols-2 xl:grid-cols-[1.2fr_150px_1fr_1fr_140px_auto_auto]">
           <label className="relative">
             <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
             <Input
@@ -961,10 +987,19 @@ export default function LeadIntelligence() {
               placeholder="Rubro: clínicas, inmobiliarias..."
             />
           </label>
+          <Select value={country} onValueChange={(value) => { resetVisibleSearchResults(); setCountry(value); setCity(""); setCommune(""); }}>
+            <SelectTrigger className="h-10 w-full" aria-label="País">
+              <SelectValue placeholder="País" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="CL">🇨🇱 Chile</SelectItem>
+              <SelectItem value="CO">🇨🇴 Colombia</SelectItem>
+            </SelectContent>
+          </Select>
           <div className="relative">
             <MapPin className="pointer-events-none absolute left-3 top-3 z-10 size-4 text-muted-foreground" />
             <Select value={city} onValueChange={(value) => { resetVisibleSearchResults(); setCity(value); setCommune(""); }}>
-              <SelectTrigger className="h-10 w-full pl-9" aria-label="Ciudad de Chile">
+              <SelectTrigger className="h-10 w-full pl-9" aria-label={`Ciudad de ${activeLocationConfig.name}`}>
                 <SelectValue placeholder="Selecciona una ciudad" />
               </SelectTrigger>
               <SelectContent className="max-h-80">
@@ -977,8 +1012,8 @@ export default function LeadIntelligence() {
             </Select>
           </div>
           <Select value={commune} onValueChange={(value) => { resetVisibleSearchResults(); setCommune(value); }} disabled={!city}>
-            <SelectTrigger className="h-10 w-full" aria-label="Comuna">
-              <SelectValue placeholder={city ? "Selecciona una comuna" : "Primero elige ciudad"} />
+            <SelectTrigger className="h-10 w-full" aria-label={activeLocationConfig.subdivisionLabel}>
+              <SelectValue placeholder={city ? `Selecciona ${activeLocationConfig.subdivisionLabel}` : "Primero elige ciudad"} />
             </SelectTrigger>
             <SelectContent className="max-h-80">
               {city && <SelectItem value={city}>{city} (toda el área)</SelectItem>}
@@ -1267,7 +1302,7 @@ export default function LeadIntelligence() {
         </div>
       </section>
 
-      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto border-[#343654] bg-[#0f1020]"><DialogHeader><DialogTitle className="flex items-center gap-2"><History className="size-5 text-cyan-300"/>Historial de búsquedas</DialogTitle></DialogHeader><div className="space-y-3"><div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[.03] p-3 text-sm text-muted-foreground">Se registra nicho + ciudad + comuna para evitar repetir búsquedas por accidente. Se guarda localmente y no consume API.</div>{!searchHistory.length?<div className="rounded-xl border p-6 text-center text-sm text-muted-foreground">Todavía no hay búsquedas.</div>:searchHistory.map((entry)=><div key={entry.id} className="rounded-xl border p-4"><div className="flex flex-col gap-3 md:flex-row md:justify-between"><div><div className="font-semibold">{entry.query}</div><div className="text-sm text-muted-foreground">{entry.city} · {entry.commune}</div><div className="mt-1 text-xs text-muted-foreground">{new Date(entry.searchedAt).toLocaleString("es-CL")} · {entry.resultCount} resultados · Brave {entry.braveRequests} · Google {entry.googleRequests}</div></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>loadHistoryEntry(entry)}><RotateCcw/>Cargar</Button><Button size="sm" onClick={()=>repeatHistoryEntry(entry)}><Search/>Repetir</Button><Button size="icon-sm" variant="ghost" onClick={()=>deleteHistoryEntry(entry.id)}><Trash2/></Button></div></div></div>)}{!!searchHistory.length&&<div className="flex justify-end"><Button size="sm" variant="ghost" className="text-pink-400" onClick={clearSearchHistory}><Trash2/>Borrar historial</Button></div>}</div></DialogContent></Dialog>
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto border-[#343654] bg-[#0f1020]"><DialogHeader><DialogTitle className="flex items-center gap-2"><History className="size-5 text-cyan-300"/>Historial de búsquedas</DialogTitle></DialogHeader><div className="space-y-3"><div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[.03] p-3 text-sm text-muted-foreground">Se registra nicho + ciudad + comuna para evitar repetir búsquedas por accidente. Se guarda localmente y no consume API.</div>{!searchHistory.length?<div className="rounded-xl border p-6 text-center text-sm text-muted-foreground">Todavía no hay búsquedas.</div>:searchHistory.map((entry)=><div key={entry.id} className="rounded-xl border p-4"><div className="flex flex-col gap-3 md:flex-row md:justify-between"><div><div className="font-semibold">{entry.query}</div><div className="text-sm text-muted-foreground">{entry.country === "CO" ? "🇨🇴 Colombia" : "🇨🇱 Chile"} · {entry.city} · {entry.commune}</div><div className="mt-1 text-xs text-muted-foreground">{new Date(entry.searchedAt).toLocaleString("es-CL")} · {entry.resultCount} resultados · Brave {entry.braveRequests} · Google {entry.googleRequests}</div></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>loadHistoryEntry(entry)}><RotateCcw/>Cargar</Button><Button size="sm" onClick={()=>repeatHistoryEntry(entry)}><Search/>Repetir</Button><Button size="icon-sm" variant="ghost" onClick={()=>deleteHistoryEntry(entry.id)}><Trash2/></Button></div></div></div>)}{!!searchHistory.length&&<div className="flex justify-end"><Button size="sm" variant="ghost" className="text-pink-400" onClick={clearSearchHistory}><Trash2/>Borrar historial</Button></div>}</div></DialogContent></Dialog>
 
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto border-[#343654] bg-[#0f1020]">
