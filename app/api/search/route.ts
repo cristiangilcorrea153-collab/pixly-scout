@@ -115,7 +115,7 @@ function fuzzyBraveMatch(primary: any, candidate: any) {
   return 0;
 }
 
-function makeBraveProspect(p: any, q: string, city: string) {
+function makeBraveProspect(p: any, q: string, city: string, countryCode: string) {
   const rating = braveRating(p);
   const reviews = braveReviews(p);
   const website = typeof p.url === "string" && /^https?:\/\//i.test(p.url) ? p.url : undefined;
@@ -131,12 +131,12 @@ function makeBraveProspect(p: any, q: string, city: string) {
   );
   const base: any = {
     placeId: `brave-${stable}`, sourcePlaceId: p.id, name: p.title || "Empresa", category,
-    address, city: p.postal_address?.addressLocality || city,
+    address, city: p.postal_address?.addressLocality || city, country: countryCode,
     latitude: Number(coords[0]), longitude: Number(coords[1]), rating, reviews,
     phone, email, website,
     linkedin: profileUrl(p, /linkedin\.com\//i), instagram: profileUrl(p, /instagram\.com\//i), facebook: profileUrl(p, /facebook\.com\//i),
     mapsUrl: p.provider_url, capacityScore,
-    estimatedBudget: "Desde $300.000 CLP/mes",
+    estimatedBudget: countryCode === "CO" ? "Desde COP $1.500.000/mes" : "Desde $300.000 CLP/mes",
     recommendedService: capacityScore >= 82 ? "Pixly Plus · USD 1.697" : "Pixly Founder · USD 1.147",
     reason: website ? `Negocio con ${reviews} reseñas; se auditará el sitio oficial.` : `Negocio activo con ${reviews} reseñas y sin sitio web detectado.`,
     status: "nuevo", source: "Brave Place Search", contactConfidence: phone || email ? "alta" : "media"
@@ -269,9 +269,10 @@ async function enrichBraveResults(results: any, braveKey: string) {
   });
 }
 
-async function searchBravePlaces(braveKey: string, q: string, city: string) {
-  const location = `${city} Chile`;
-  const params = new URLSearchParams({ q, location, country: "CL", search_lang: "es", ui_lang: "es-CL", units: "metric", count: "100" });
+async function searchBravePlaces(braveKey: string, q: string, city: string, countryCode: string) {
+  const countryName = countryCode === "CO" ? "Colombia" : "Chile";
+  const location = `${city} ${countryName}`;
+  const params = new URLSearchParams({ q, location, country: countryCode, search_lang: "es", ui_lang: countryCode === "CO" ? "es-CO" : "es-CL", units: "metric", count: "100" });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
@@ -288,8 +289,8 @@ async function searchBravePlaces(braveKey: string, q: string, city: string) {
 
 const RATING_COVERAGE_THRESHOLD = 0.3;
 
-async function searchBraveWithRatingFallback(braveKey: string, q: string, city: string) {
-  const primary = await searchBravePlaces(braveKey, q, city);
+async function searchBraveWithRatingFallback(braveKey: string, q: string, city: string, countryCode: string) {
+  const primary = await searchBravePlaces(braveKey, q, city, countryCode);
   const primaryRawRatedCount = primary.filter((row: any) => braveRating(row) > 0).length;
   const enrichedPrimary = await enrichBraveResults(primary, braveKey);
   const primaryRatedCount = enrichedPrimary.filter((row: any) => braveRating(row) > 0).length;
@@ -307,8 +308,8 @@ async function searchBraveWithRatingFallback(braveKey: string, q: string, city: 
     };
   }
 
-  const fallbackQuery = city.toLowerCase() === "santiago" ? q : `${q} ${city}`;
-  const fallback = await searchBravePlaces(braveKey, fallbackQuery, "Santiago");
+  const fallbackQuery = `${q} ${city}`;
+  const fallback = await searchBravePlaces(braveKey, fallbackQuery, city, countryCode);
   const fallbackRawRatedCount = fallback.filter((row: any) => braveRating(row) > 0).length;
   const enrichedFallback = await enrichBraveResults(fallback, braveKey);
   const ratedFallback = enrichedFallback.filter((row: any) => braveRating(row) > 0);
@@ -373,7 +374,9 @@ async function auditProspects(rows: any[], limit = rows.length) {
 export async function GET(request: NextRequest) {
   if (!(await isAuthenticated())) return errorResponse("No autorizado", 401);
   const q = request.nextUrl.searchParams.get("q")?.trim() || "empresas";
-  const city = request.nextUrl.searchParams.get("city")?.trim() || "Santiago";
+  const country = request.nextUrl.searchParams.get("country")?.trim().toUpperCase() === "CO" ? "CO" : "CL";
+  const countryName = country === "CO" ? "Colombia" : "Chile";
+  const city = request.nextUrl.searchParams.get("city")?.trim() || (country === "CO" ? "Bogotá" : "Santiago");
   const pageToken = request.nextUrl.searchParams.get("pageToken")?.trim() || "";
   const braveKey = process.env.BRAVE_SEARCH_API_KEY;
   const googleKey = process.env.GOOGLE_PLACES_API_KEY;
@@ -381,13 +384,13 @@ export async function GET(request: NextRequest) {
 
   if (provider !== "google" && braveKey) {
     if (pageToken) return NextResponse.json({ mode: "live", prospects: [], nextPageToken: null, usage: { google: 0, brave: 0 }, notice: "Brave Place Search no requiere paginación en esta versión." });
-    const cacheKey = `place:v12:${q.toLowerCase()}|${city.toLowerCase()}|100`;
+    const cacheKey = `place:v13:${country}|${q.toLowerCase()}|${city.toLowerCase()}|100`;
     const cached = await getCache<any>(cacheKey);
     if (cached?.prospects?.length) return NextResponse.json({ ...cached, mode: "cache", usage: { google: 0, brave: 0 }, notice: `Resultados reutilizados desde caché: ${cached.prospects.length} empresas.` });
 
     try {
-      const { results, fallbackUsed, primaryRatedCount, primaryRawRatedCount, fallbackRatedCount, fallbackRawRatedCount, matchedRatedCount, finalRatedCount } = await searchBraveWithRatingFallback(braveKey, q, city);
-      const baseProspects = resultsToProspects(results, q, city);
+      const { results, fallbackUsed, primaryRatedCount, primaryRawRatedCount, fallbackRatedCount, fallbackRawRatedCount, matchedRatedCount, finalRatedCount } = await searchBraveWithRatingFallback(braveKey, q, city, country);
+      const baseProspects = resultsToProspects(results, q, city, country);
       const auditedProspects = await auditProspects(baseProspects, 6);
       const prospects = [...auditedProspects, ...baseProspects.slice(6)];
       const ratedCount = prospects.filter((prospect) => Number(prospect.rating || 0) > 0).length;
@@ -402,14 +405,14 @@ export async function GET(request: NextRequest) {
   }
 
   if (!googleKey) return errorResponse("No hay proveedor de búsqueda configurado. Define BRAVE_SEARCH_API_KEY o GOOGLE_PLACES_API_KEY.", 503);
-  const body: any = { textQuery: `${q} en ${city}`, pageSize: 20, languageCode: "es", regionCode: "CL" };
+  const body: any = { textQuery: `${q} en ${city}, ${countryName}`, pageSize: 20, languageCode: "es", regionCode: country };
   if (pageToken) body.pageToken = pageToken;
 
   const braveFallback = async (googleProblem: string) => {
     if (!braveKey || pageToken) return null;
     try {
-      const { results, fallbackUsed } = await searchBraveWithRatingFallback(braveKey, q, city);
-      const prospects = resultsToProspects(results, q, city);
+      const { results, fallbackUsed } = await searchBraveWithRatingFallback(braveKey, q, city, country);
+      const prospects = resultsToProspects(results, q, city, country);
       if (!prospects.length) return null;
       return NextResponse.json({
         mode: "live",
@@ -456,7 +459,7 @@ export async function GET(request: NextRequest) {
 
     const prospects = (data.places || []).map((p: any) => {
       const rating = Number(p.rating || 0), reviews = Number(p.userRatingCount || 0);
-      const base: any = { placeId: p.id, name: p.displayName?.text || "Empresa", category: p.primaryTypeDisplayName?.text || p.types?.[0]?.replaceAll("_", " ") || q, address: p.formattedAddress || "", city, latitude: p.location?.latitude, longitude: p.location?.longitude, rating, reviews, phone: p.internationalPhoneNumber || p.nationalPhoneNumber, website: p.websiteUri, mapsUrl: p.googleMapsUri, capacityScore: Math.min(100, (reviews >= 100 ? 34 : reviews >= 25 ? 20 : 8) + (rating >= 4.5 ? 20 : rating >= 4.1 ? 15 : 8) + (p.websiteUri ? 15 : 0) + 10), estimatedBudget: "Desde $300.000 CLP/mes", recommendedService: "Pixly Founder · USD 1.147", reason: "Resultado obtenido desde Google Places.", status: "nuevo", source: "Google Places", contactConfidence: "media" };
+      const base: any = { placeId: p.id, country, name: p.displayName?.text || "Empresa", category: p.primaryTypeDisplayName?.text || p.types?.[0]?.replaceAll("_", " ") || q, address: p.formattedAddress || "", city, latitude: p.location?.latitude, longitude: p.location?.longitude, rating, reviews, phone: p.internationalPhoneNumber || p.nationalPhoneNumber, website: p.websiteUri, mapsUrl: p.googleMapsUri, capacityScore: Math.min(100, (reviews >= 100 ? 34 : reviews >= 25 ? 20 : 8) + (rating >= 4.5 ? 20 : rating >= 4.1 ? 15 : 8) + (p.websiteUri ? 15 : 0) + 10), estimatedBudget: country === "CO" ? "Desde COP $1.500.000/mes" : "Desde $300.000 CLP/mes", recommendedService: "Pixly Founder · USD 1.147", reason: "Resultado obtenido desde Google Places.", status: "nuevo", source: "Google Places", contactConfidence: "media" };
       return { ...base, ...definitiveScores(base), ...buildRecommendations(`${q} ${base.category}`, base) };
     });
 
@@ -479,7 +482,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-function resultsToProspects(results: any, q: string, city: string) {
+function resultsToProspects(results: any, q: string, city: string, countryCode: string) {
   const rows = Array.isArray(results) ? results : [];
-  return rows.map((p: any) => makeBraveProspect(p, q, city));
+  return rows.map((p: any) => makeBraveProspect(p, q, city, countryCode));
 }
