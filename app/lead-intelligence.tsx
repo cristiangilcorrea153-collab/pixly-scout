@@ -328,7 +328,7 @@ function Channel({
 function opportunityList(p: Prospect) {
   return (p.problems?.length ? p.problems : [p.reason])
     .filter(Boolean)
-    .slice(0, 4)
+    .slice(0, 3)
     .map((problem) => problem.replace(/\.$/, ""));
 }
 function serviceList(p: Prospect) {
@@ -342,13 +342,14 @@ function serviceList(p: Prospect) {
 function phoneScript(p: Prospect) {
   const opportunities = opportunityList(p);
   const services = serviceList(p);
-  return `Hola, ¿hablo con la empresa ${p.name}? Mi nombre es [NOMBRE] y soy parte de Pixly. Encontramos su empresa mientras revisábamos negocios de ${p.category.toLowerCase()} en ${p.city}. Al conocer su presencia digital vimos algunas oportunidades que podrían ayudarles a recibir más consultas y presentar mejor sus servicios, especialmente: ${opportunities.join("; ").toLowerCase()}. No se trata de una llamada técnica; queremos mostrarles de manera sencilla qué se puede mejorar y qué acciones tendrían mayor prioridad. Desde Pixly podemos apoyarles con ${services.join(", ") || "una revisión digital y un plan de mejora"}. ¿Actualmente están trabajando con alguien en estas áreas? [ESCUCHAR RESPUESTA]. Si le parece, podemos coordinar una conversación breve de 20 minutos para mostrarle los hallazgos y recomendarle los primeros pasos, sin compromiso. ¿Qué día le acomodaría?`;
+  const findings = opportunities.map((item, index) => `${index + 1}) ${item}`).join("; ");
+  return `Hola, ¿hablo con ${p.name}? Mi nombre es [NOMBRE] y soy parte de Pixly. Estuvimos revisando cómo encuentran y contactan los clientes a su empresa y vimos tres oportunidades concretas: ${findings}. Son detalles que pueden hacer que algunas personas se retiren antes de consultar o reservar. Podemos ayudarles a corregirlos con ${services.join(", ") || "un plan de mejora simple y priorizado"}. ¿Actualmente están trabajando en alguno de estos puntos? [ESCUCHAR RESPUESTA]. Si le parece, coordinemos una conversación breve de 15 minutos para mostrarle lo que encontramos y explicarle qué conviene mejorar primero. ¿Qué día le acomoda?`;
 }
 function emailScript(p: Prospect) {
   const opportunities = opportunityList(p);
   const services = serviceList(p);
   const bullets = opportunities.map((item) => `• ${item}`).join("\n");
-  return `Asunto: Vimos oportunidades de mejora para ${p.name}\n\nHola, equipo de ${p.name}:\n\nEncontramos su empresa mientras revisábamos negocios de ${p.category.toLowerCase()} en ${p.city} y analizamos su presencia digital. Vimos algunas oportunidades que podrían ayudarles a presentar mejor sus servicios y generar más consultas:\n\n${bullets}\n\nDesde Pixly podemos ayudarles con ${services.join(", ") || "una revisión digital y un plan de mejora priorizado"}. La idea es explicarles los hallazgos de forma sencilla y recomendar solo las acciones que realmente puedan aportar al negocio.\n\n¿Les gustaría que coordinemos una conversación breve de 20 minutos para mostrarles las oportunidades principales?\n\nSaludos,\n[NOMBRE]\nEquipo Pixly`;
+  return `Asunto: 3 oportunidades concretas para ${p.name}\n\nHola, equipo de ${p.name}:\n\nRevisamos cómo encuentran y contactan los clientes a su empresa. Detectamos tres oportunidades que podrían facilitar las consultas y reservas:\n\n${bullets}\n\nDesde Pixly podemos ayudarles a resolverlas con ${services.join(", ") || "un plan de mejora simple y priorizado"}. La idea es comenzar por lo que pueda generar mayor impacto, sin complicaciones técnicas.\n\n¿Podemos coordinar una conversación de 15 minutos para mostrarles los hallazgos y explicarles qué conviene mejorar primero?\n\nSaludos,\n[NOMBRE]\nEquipo Pixly`;
 }
 
 function contactSource(p: Prospect, label: string) {
@@ -525,13 +526,7 @@ export default function LeadIntelligence() {
       Dirección: p.address, "Capacidad comercial": p.capacityScore ?? "",
       "Necesidad digital": p.needScore ?? "", "Contactabilidad": p.contactabilityScore ?? "",
       "Presupuesto estimado": p.estimatedBudget ?? "", "Plan Pixly recomendado": p.recommendedService ?? "",
-      "Problemas encontrados": (p.problems || [p.reason]).join(" | "),
-      "Problemas estéticos": (p.aestheticProblems || []).join(" | "),
-      "Problemas de navegación": (p.navigationProblems || []).join(" | "),
-      "Problemas móviles": (p.mobileProblems || []).join(" | "),
-      "Problemas de conversión": (p.conversionProblems || []).join(" | "),
-      "Problemas SEO": (p.seoProblems || []).join(" | "),
-      "Problemas e incongruencias en redes": (p.socialProblems || []).join(" | "),
+      "3 oportunidades prioritarias": opportunityList(p).join(" | "),
       "Servicios Pixly específicos": (p.pixlyServices || []).join(" | "),
       "Servicios Pixly Performance": (p.performanceServices || []).join(" | "),
       "Servicios Pixly Intelligence": (p.intelligenceServices || []).join(" | "),
@@ -712,12 +707,7 @@ export default function LeadIntelligence() {
           `Facebook: ${p.facebook || "No encontrado"}`,
         ], [37, 217, 242]);
 
-        writeSection("Problemas estéticos y de marca", p.aestheticProblems, [255, 255, 255]);
-        writeSection("Problemas de navegación e interacción", p.navigationProblems, [255, 255, 255]);
-        writeSection("Problemas en dispositivos móviles", p.mobileProblems, [255, 255, 255]);
-        writeSection("Problemas para convertir visitas en consultas", p.conversionProblems, [255, 255, 255]);
-        writeSection("Problemas de posicionamiento", p.seoProblems, [255, 255, 255]);
-        writeSection("Problemas en redes y plataformas", p.socialProblems, [255, 255, 255]);
+        writeSection("3 oportunidades prioritarias", opportunityList(p), [255, 255, 255]);
 
         writeSection("1. Pixly · Web, diseño y conversión", p.pixlyServices || [p.recommendedService || "Servicio por definir"], [199, 243, 54]);
         writeSection("2. Pixly Performance · Campañas y redes", p.performanceServices || ["Diagnóstico de redes y campañas"], [255, 43, 133]);
@@ -1316,28 +1306,12 @@ export default function LeadIntelligence() {
             <div className="space-y-5">
               <div className="rounded-xl border bg-white/[.025] p-4">
                 <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
-                  Problemas encontrados
+                  3 oportunidades prioritarias
                 </p>
-                <ul className="mt-2 space-y-2 text-sm leading-6 text-muted-foreground">
-                  {(selected.problems || [selected.reason]).map((problem) => <li key={problem} className="flex gap-2"><span className="text-pink-400">•</span><span>{problem}</span></li>)}
+                <p className="mt-1 text-xs text-muted-foreground">Hallazgos concretos para conversar con la empresa.</p>
+                <ul className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
+                  {opportunityList(selected).map((problem, index) => <li key={problem} className="flex gap-3 rounded-lg border bg-black/10 p-3"><span className="grid size-7 shrink-0 place-items-center rounded-full border border-cyan-400 text-xs font-semibold text-cyan-300">{index + 1}</span><span>{problem}.</span></li>)}
                 </ul>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {[
-                  ["Estética y marca", selected.aestheticProblems],
-                  ["Navegación", selected.navigationProblems],
-                  ["Experiencia móvil", selected.mobileProblems],
-                  ["Conversión", selected.conversionProblems],
-                  ["SEO", selected.seoProblems],
-                  ["Redes y plataformas", selected.socialProblems],
-                ].filter(([,values]) => (values as string[] | undefined)?.length).map(([label,values]) => (
-                  <div key={label as string} className="rounded-xl border p-3">
-                    <p className="text-xs font-medium text-cyan-300">{label as string}</p>
-                    <ul className="mt-2 space-y-1 text-xs leading-5 text-muted-foreground">
-                      {(values as string[]).map((value) => <li key={value}>• {value}</li>)}
-                    </ul>
-                  </div>
-                ))}
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Capacidad comercial</p><p className="mt-1 text-xl font-semibold">{selected.capacityScore ?? "—"}<span className="text-sm text-muted-foreground">/100</span></p></div>
