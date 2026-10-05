@@ -52,6 +52,27 @@ export type BusinessRecommendations = {
   socialProblems: string[];
 };
 
+function selectPriorityProblems(groups: string[][], fallback: string[]) {
+  const selected: string[] = [];
+  const seen = new Set<string>();
+  const add = (problem?: string) => {
+    const clean = problem?.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase().replace(/[^a-záéíóúñ0-9]+/g, " ").trim();
+    if (seen.has(key)) return;
+    seen.add(key);
+    selected.push(clean);
+  };
+
+  // Primero toma un hallazgo de cada área para evitar tres observaciones repetidas.
+  groups.forEach((group) => add(group[0]));
+  // Si faltan hallazgos, completa respetando el orden de impacto comercial.
+  groups.flat().forEach(add);
+  fallback.forEach(add);
+
+  return selected.slice(0, 3);
+}
+
 export function buildRecommendations(
   category: string,
   prospect: { capacityScore?: number; website?: string; email?: string; whatsapp?: string; linkedin?: string; instagram?: string; facebook?: string },
@@ -129,8 +150,18 @@ export function buildRecommendations(
     alojaServices.add("Conversión"); alojaServices.add("Medición");
   }
 
+  const priorityProblems = selectPriorityProblems([
+    !prospect.website ? ["No se encontró un sitio web propio donde los clientes puedan conocer los servicios y contactar a la empresa."] : [],
+    conversionProblems,
+    mobileProblems,
+    navigationProblems,
+    socialProblems,
+    aestheticProblems,
+    seoProblems,
+  ], problems);
+
   return {
-    problems: [...new Set(problems)],
+    problems: priorityProblems,
     pixlyServices: [...pixlyServices],
     performanceServices: [...performanceServices],
     intelligenceServices: [...intelligenceServices],
